@@ -12,6 +12,8 @@ interface SidebarProps {
   onCreateTeam: (name: string) => Promise<void>
   /** Closes the mobile drawer after navigating. */
   onNavigate?: () => void
+  /** Distinguishes the desktop and drawer copies of the new-team form. */
+  idPrefix?: string
 }
 
 const navBase =
@@ -32,7 +34,9 @@ export function Sidebar({
   onSelect,
   onCreateTeam,
   onNavigate,
+  idPrefix = 'sidebar',
 }: SidebarProps) {
+  const teamNameId = `${idPrefix}-new-team-name`
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
@@ -109,10 +113,14 @@ export function Sidebar({
             </button>
           </div>
 
-          {loading && <p className="px-3 py-1 text-xs text-faint">Loading teams…</p>}
+          {loading && (
+            <p role="status" className="px-3 py-1 text-xs text-soft">
+              Loading teams…
+            </p>
+          )}
 
           {!loading && teams.length === 0 && (
-            <p className="px-3 py-1 text-xs leading-relaxed text-faint">
+            <p className="px-3 py-1 text-xs leading-relaxed text-soft">
               No teams yet. Create one to share a board.
             </p>
           )}
@@ -138,7 +146,7 @@ export function Sidebar({
                     <span
                       aria-label="You are the host"
                       title="You are the host"
-                      className="text-[11px] text-accent"
+                      className="text-xs text-accent"
                     >
                       ★
                     </span>
@@ -150,27 +158,28 @@ export function Sidebar({
 
           {creating && (
             <form onSubmit={handleCreate} className="mt-3 rounded-xl bg-sunken p-2.5">
-              <label className="sr-only" htmlFor="new-team-name">
+              <label className="sr-only" htmlFor={teamNameId}>
                 Team name
               </label>
               <input
-                id="new-team-name"
+                id={teamNameId}
                 type="text"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Team name"
                 maxLength={60}
-                autoFocus
                 className="field text-xs"
               />
               {createError && (
-                <p className="mt-1.5 text-[11px] font-medium text-bad">{createError}</p>
+                <p role="alert" className="mt-1.5 text-xs font-medium text-bad">
+                  {createError}
+                </p>
               )}
               <div className="mt-2 flex gap-1.5">
                 <button
                   type="submit"
                   disabled={saving || !name.trim()}
-                  className="btn btn-primary px-3 py-1.5 text-[11px]"
+                  className="btn btn-primary px-3 py-1.5 text-xs"
                 >
                   {saving ? 'Creating…' : 'Create'}
                 </button>
@@ -180,7 +189,7 @@ export function Sidebar({
                     setCreating(false)
                     setCreateError(null)
                   }}
-                  className="btn btn-quiet px-3 py-1.5 text-[11px]"
+                  className="btn btn-quiet px-3 py-1.5 text-xs"
                 >
                   Cancel
                 </button>
@@ -188,7 +197,11 @@ export function Sidebar({
             </form>
           )}
 
-          {error && <p className="mt-2 px-3 text-[11px] font-medium text-bad">{error}</p>}
+          {error && (
+            <p role="alert" className="mt-2 px-3 text-xs font-medium text-bad">
+              {error}
+            </p>
+          )}
         </div>
       </nav>
 

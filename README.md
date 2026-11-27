@@ -76,6 +76,10 @@ visible to all its members; personal tasks are never shown there.
 - **Live sharing.** The board refreshes every 10 seconds and when the tab regains focus. Each edit
   is saved as its own PATCH, so two people editing different tasks never overwrite each other.
 - **Assignee filter.** Narrow the shared board to one person's tasks with the "Assigned to" dropdown.
+- **Assigned to you.** The "My tasks" page has a separate **Assigned to you** panel that gathers
+  tasks assigned to you across all your teams, with team badges, deadlines, and progress. It never
+  mixes into your private task counts or filters. Ticking or tracking updates the shared task; the
+  **↗** button opens its team board.
 - **Limits.** 50 members per team, 2,000 tasks per team, and 20 hosted teams per user.
 
 Sign-in is email/password only. Google sign-in is not wired up yet; the team features work with any
@@ -95,11 +99,14 @@ email/password account.
 - **Delete** a single task, or clear all completed ones at once
 - **Filter** All / Pending / Overdue / Completed, with live counts — the Overdue tab turns red when anything is late
 - **Full details on every task, including completed ones** — expand a row for status, priority, full deadline, when it was added, its progress slider, and its notes
-- **Search** filters tasks as you type
+- **Search** filters task text and notes as you type
 - **Sort** by newest, deadline (undated last), or priority (high first)
 - **Overdue** highlighting on past-due tasks; "Today" / "Tomorrow" labels. A deadline with a time becomes overdue the moment that time passes; a date-only deadline becomes overdue the next day
 - **Dark mode** toggle that follows your OS on first visit and is remembered after
-- **Autosave** to the server on a short debounce, with a retry button if a save fails
+- **Autosave** to the server on a short debounce, with conflict banners when another tab changes the
+  same tasks and a retry button if a save fails
+- **Reliable deadlines** — timed deadlines store the exact instant and source timezone, so "Today"
+  and "Tomorrow" stay correct even if you travel across time zones
 
 Tasks created before `progress`/`notes` existed are migrated automatically: completed ones become
 100%, open ones 0%.
@@ -115,28 +122,31 @@ server/
 └── data/db.json             # created at runtime, git-ignored
 src/
 ├── App.tsx                  # auth gate: sign-in screen or Workspace
-├── main.tsx                 # React root + ErrorBoundary + AuthProvider
+├── main.tsx                 # React root + ErrorBoundary + AuthProvider + NowProvider
 ├── index.css                # Tailwind v4 entry + dark variant
 ├── types.ts                 # Task, Team, TeamTask, filters, view state
 ├── lib/
-│   ├── api.ts               # fetch wrappers for auth, personal tasks, teams
+│   ├── api.ts               # fetch wrappers for auth, personal tasks, teams, assigned tasks
 │   ├── tasks.ts             # pure logic: create/filter/sort/dates/parsing
 │   ├── team.ts              # assignee labels + edit-permission helper
 │   ├── flush.ts             # registry that waits for pending autosaves
 │   └── priority.ts          # priority ordering and badge styling
 ├── context/
-│   └── AuthContext.tsx      # current user + login/register/logout/reset
+│   ├── AuthContext.tsx      # current user + login/register/logout/reset + expiry retry
+│   └── NowContext.tsx       # shared clock for overdue labels and date badges
 ├── hooks/
-│   ├── useTaskStore.ts      # private board: load, debounced save, retry
+│   ├── useTaskStore.ts      # private board: revisions, debounced save, conflicts, retry
 │   ├── useTeams.ts          # team list + create/rename/delete/members/invites
-│   ├── useTeamBoard.ts      # shared board: poll, per-task PATCH, optimistic edits
+│   ├── useTeamBoard.ts      # shared board: poll, versioned PATCH, issue retry/discard
+│   ├── useAssignedTasks.ts  # cross-team "Assigned to you" mirror
 │   └── useTheme.ts          # theme state + <html class="dark">
 └── components/
     ├── AuthScreen.tsx       # login / register / forgot / reset forms
     ├── Workspace.tsx        # sidebar + header + active board
     ├── Sidebar.tsx          # My tasks / teams / create team (desktop + drawer)
     ├── TeamPage.tsx         # shared board, members, invites, host controls
-    ├── TasksPage.tsx        # private board
+    ├── TasksPage.tsx        # private board + "Assigned to you" panel
+    ├── AssignedTasksPanel.tsx # cross-team assigned-task overview
     ├── Header.tsx           # title, email, menu, theme toggle, sign out
     ├── AddTaskForm.tsx      # text, priority, deadline, optional assignee
     ├── Toolbar.tsx          # filter tabs, search, sort
@@ -147,8 +157,11 @@ src/
 ```
 
 All task state logic lives in `src/lib/tasks.ts` as pure functions, so it is easy to test or reuse.
-The server independently sanitises every task before writing it, so the JSON file can never drift
-out of shape.
+The server independently validates every task before writing it, so invalid data is rejected instead
+of being silently dropped.
+
+Run `npm test` for the store, API, and task-logic suites. `npm run typecheck` and `npm run build` are
+also available.
 
 ## Notes
 
@@ -156,16 +169,20 @@ out of shape.
 - Dark mode uses a custom `dark` variant bound to the `dark` class on `<html>`.
 - A tiny inline script in `index.html` applies the saved theme before first paint to avoid a flash.
 - `localStorage` is used only for the theme (`todo-app.theme`). Tasks live on the server.
-- The JSON store writes atomically (temp file + rename), so a crash mid-write cannot corrupt it.
+- The JSON store writes atomically (temp file + fsync + rename, with a single-writer lock), so a
+  crash mid-write cannot corrupt it. An unreadable `db.json` is backed up as
+  `db.json.corrupt-<timestamp>` and the server fails loudly instead of silently wiping it.
 - Back up `server/data/db.json` to keep a copy of all accounts and tasks.
 - `db.json` holds `users`, `sessions`, `resets`, `tasks` (keyed by user id), `teams`, `memberships`,
-  `teamInvites`, and `teamTasks` (keyed by team id). A deadline is `dueDate` (`YYYY-MM-DD`) plus an
-  optional `dueTime` (`HH:MM`, 24-hour local time).
+  `teamInvites`, `teamTasks` (keyed by team id), `schemaVersion`, and `revisions`. A deadline is
+  `dueDate` (`YYYY-MM-DD`) plus an optional `dueTime` (`HH:MM`); timed deadlines also carry `dueAt`
+  (ISO instant) and `dueTimeZone` (IANA zone).
 - Team API routes (all require the session cookie):
   - `GET/POST /api/teams`, `PATCH/DELETE /api/teams/:teamId`
   - `POST /api/teams/:teamId/members`, `DELETE /api/teams/:teamId/members/:userId`
   - `DELETE /api/teams/:teamId/invites/:inviteId`, `POST /api/teams/:teamId/leave`
   - `GET/POST /api/teams/:teamId/tasks`, `PATCH/DELETE /api/teams/:teamId/tasks/:taskId`
+  - `GET /api/me/assigned-tasks`
 - Non-members get 404 for team routes, so team names and tasks are not leaked. Personal tasks use a
-  whole-array `PUT /api/tasks`; team tasks use individual POST/PATCH/DELETE requests to avoid
-  overwriting a teammate's concurrent change.
+  whole-array `PUT /api/tasks` guarded by `If-Match` and a revision; team task PATCH/DELETE are
+  guarded by `If-Match` and a per-task version. A stale write returns `409` with the current state.

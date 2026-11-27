@@ -10,12 +10,19 @@ export interface ApiUser {
 /** An error raised by the API, carrying the HTTP status (0 = unreachable). */
 export class ApiError extends Error {
   status: number
+  /** Parsed response body, e.g. the current tasks on a 409 conflict. */
+  data: unknown
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, data: unknown = null) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.data = data
   }
+}
+
+function asRecord(data: unknown): Record<string, unknown> | null {
+  return data && typeof data === 'object' ? (data as Record<string, unknown>) : null
 }
 
 function errorMessage(data: unknown, status: number): string {
@@ -51,7 +58,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
   }
 
-  if (!response.ok) throw new ApiError(response.status, errorMessage(data, response.status))
+  if (!response.ok) {
+    // A 401 on a data request means the session went away mid-work. Never do
+    // this for auth endpoints: a bad password is also a 401.
+    if (
+      response.status === 401 &&
+      !path.startsWith('/api/auth/') &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(new CustomEvent('saathi:session-expired'))
+    }
+    throw new ApiError(response.status, errorMessage(data, response.status), data)
+  }
   return data as T
 }
 
@@ -109,31 +127,61 @@ export async function resetPassword(token: string, password: string): Promise<vo
   })
 }
 
-export async function getTasks(): Promise<Task[]> {
-  const data = await request<{ tasks?: unknown }>('/api/tasks')
-  return parseTasks(data.tasks) ?? []
+/** Non-negative integer revisions only; anything else means "unknown" (0). */
+export function parseRevision(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : 0
 }
 
-export async function saveTasks(tasks: Task[]): Promise<void> {
-  await request<unknown>('/api/tasks', {
-    method: 'PUT',
-    body: JSON.stringify({ tasks }),
+/** Shared defensive parser so conflict payloads get the same fields as GETs. */
+export function parseTaskList(raw: unknown): Task[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item): Task[] => {
+    const base = parseTasks([item])?.[0]
+    if (!base) return []
+    const record = asRecord(item)
+    // Omit absent values: the server treats explicit nulls as absent too, but
+    // sending only real values keeps requests small and canonical.
+    if (record && typeof record.dueAt === 'string' && !Number.isNaN(Date.parse(record.dueAt))) {
+      base.dueAt = record.dueAt
+    }
+    if (record && typeof record.dueTimeZone === 'string' && record.dueTimeZone.trim()) {
+      base.dueTimeZone = record.dueTimeZone
+    }
+    return [base]
   })
 }
 
-/** Fire-and-forget save used while the page is unloading. */
-export function saveTasksOnUnload(tasks: Task[]): void {
-  try {
-    void fetch('/api/tasks', {
-      method: 'PUT',
-      credentials: 'same-origin',
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tasks }),
-    })
-  } catch {
-    // Nothing useful can be done during unload.
+export interface TasksResponse {
+  tasks: Task[]
+  revision: number
+}
+
+export async function getTasks(): Promise<TasksResponse> {
+  const data = asRecord(await request<unknown>('/api/tasks'))
+  return {
+    tasks: parseTaskList(data?.tasks),
+    revision: parseRevision(data?.revision),
   }
+}
+
+/** Adopts a new revision from the response, with a monotonic fallback. */
+function savedRevision(data: unknown, previous: number): number {
+  const record = asRecord(data)
+  const value = record?.revision
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.floor(value)
+  return previous + 1
+}
+
+/** Conditional full-list write. A mismatched If-Match returns a 409. */
+export async function saveTasks(tasks: Task[], revision: number): Promise<number> {
+  const data = await request<unknown>('/api/tasks', {
+    method: 'PUT',
+    headers: { 'If-Match': `"${revision}"` },
+    body: JSON.stringify({ tasks }),
+  })
+  return savedRevision(data, revision)
 }
 
 /* ------------------------------- teams -------------------------------- */
@@ -193,19 +241,48 @@ export async function leaveTeam(teamId: string): Promise<void> {
   await request<unknown>(`/api/teams/${encodeURIComponent(teamId)}/leave`, { method: 'POST' })
 }
 
-function parseTeamTasks(raw: unknown): TeamTask[] {
+export function parseTeamTasks(raw: unknown): TeamTask[] {
   if (!Array.isArray(raw)) return []
 
   return raw.flatMap((item): TeamTask[] => {
-    const base = parseTasks([item])?.[0]
+    const base = parseTaskList([item])?.[0]
     if (!base) return []
-    const record = item as Record<string, unknown>
+    const record = asRecord(item)
     return [
       {
         ...base,
-        createdBy: typeof record.createdBy === 'string' ? record.createdBy : '',
-        assigneeId: typeof record.assigneeId === 'string' ? record.assigneeId : '',
-        updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : base.createdAt,
+        createdBy: typeof record?.createdBy === 'string' ? record.createdBy : '',
+        assigneeId: typeof record?.assigneeId === 'string' ? record.assigneeId : '',
+        updatedAt:
+          typeof record?.updatedAt === 'number' && Number.isFinite(record.updatedAt)
+            ? record.updatedAt
+            : base.createdAt,
+        version: parseRevision(record?.version),
+      },
+    ]
+  })
+}
+
+/** A shared task assigned to the signed-in user, with its team context. */
+export interface AssignedTask extends TeamTask {
+  teamId: string
+  teamName: string
+}
+
+export async function getAssignedTasks(): Promise<AssignedTask[]> {
+  const data = await request<{ tasks?: unknown }>('/api/me/assigned-tasks')
+  const raw = data.tasks
+  if (!Array.isArray(raw)) return []
+
+  return raw.flatMap((item): AssignedTask[] => {
+    const [task] = parseTeamTasks([item])
+    const record = asRecord(item)
+    if (!task || typeof record?.teamId !== 'string' || !record.teamId) return []
+    return [
+      {
+        ...task,
+        teamId: record.teamId,
+        teamName: typeof record.teamName === 'string' ? record.teamName : 'Team',
       },
     ]
   })
@@ -250,19 +327,28 @@ export async function updateTeamTask(
   teamId: string,
   taskId: string,
   patch: TeamTaskPatch,
+  version: number,
 ): Promise<TeamTask> {
   const data = await request<{ task: unknown }>(
     `/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`,
-    { method: 'PATCH', body: JSON.stringify(patch) },
+    {
+      method: 'PATCH',
+      headers: { 'If-Match': `"${version}"` },
+      body: JSON.stringify(patch),
+    },
   )
   const [task] = parseTeamTasks([data.task])
   if (!task) throw new ApiError(500, 'The server returned an unexpected response')
   return task
 }
 
-export async function deleteTeamTask(teamId: string, taskId: string): Promise<void> {
+export async function deleteTeamTask(
+  teamId: string,
+  taskId: string,
+  version: number,
+): Promise<void> {
   await request<unknown>(
     `/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`,
-    { method: 'DELETE' },
+    { method: 'DELETE', headers: { 'If-Match': `"${version}"` } },
   )
 }

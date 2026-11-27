@@ -1,8 +1,9 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
-import type { Task, Priority, ReassignControl } from '../types'
+import type { Task, Priority, ReassignControl, TaskIssue } from '../types'
 import { formatDateTime, formatDueDate, formatFullDate, isDueToday, isOverdue } from '../lib/tasks'
 import { PRIORITY_META } from '../lib/priority'
+import { useNow } from '../context/NowContext'
 
 interface TaskItemProps {
   task: Task
@@ -19,6 +20,8 @@ interface TaskItemProps {
   meta?: ReactNode
   /** Host-only reassignment control in the details panel. */
   reassign?: ReassignControl | null
+  /** Optional conflict/save problem shown in a compact alert strip. */
+  issue?: TaskIssue | null
 }
 
 const QUICK_PROGRESS = [0, 25, 50, 75, 100]
@@ -51,15 +54,22 @@ export function TaskItem({
   canTrack = true,
   meta,
   reassign,
+  issue,
 }: TaskItemProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(task.text)
   const [expanded, setExpanded] = useState(false)
 
+  const now = useNow()
+  const editRef = useRef<HTMLInputElement>(null)
   const notesId = useId()
   const detailsId = useId()
-  const overdue = isOverdue(task)
-  const dueToday = isDueToday(task)
+  const overdue = isOverdue(task, now)
+  const dueToday = isDueToday(task, now)
+
+  useEffect(() => {
+    if (editing) editRef.current?.focus()
+  }, [editing])
   const priorityKey: Priority = task.priority in PRIORITY_META ? task.priority : 'medium'
   const priority = PRIORITY_META[priorityKey]
 
@@ -124,7 +134,7 @@ export function TaskItem({
               onKeyDown={handleKeyDown}
               onBlur={commit}
               maxLength={500}
-              autoFocus
+              ref={editRef}
               aria-label="Edit task text"
               className="field py-1 text-sm font-medium"
             />
@@ -147,7 +157,7 @@ export function TaskItem({
 
               {task.dueDate && (
                 <span
-                  title={`Deadline ${task.dueDate}${task.dueTime ? ` at ${task.dueTime}` : ''}`}
+                  title={`Deadline ${formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}`}
                   className={
                     'chip ' +
                     (overdue
@@ -158,7 +168,7 @@ export function TaskItem({
                   }
                 >
                   <span aria-hidden="true">◷</span>
-                  {formatDueDate(task.dueDate, task.dueTime)}
+                  {formatDueDate(task.dueDate, task.dueTime, now, task.dueAt, task.dueTimeZone)}
                   {overdue && <span className="sr-only">(overdue)</span>}
                 </span>
               )}
@@ -198,11 +208,11 @@ export function TaskItem({
             type="button"
             onClick={() => setExpanded((value) => !value)}
             aria-expanded={expanded}
-            aria-controls={detailsId}
+            aria-controls={expanded ? detailsId : undefined}
             aria-label={`${expanded ? 'Hide' : 'Show'} progress and notes for "${task.text}"`}
             title={expanded ? 'Hide details' : 'Progress & notes'}
             className={
-              'inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ' +
+              'inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ' +
               (expanded
                 ? 'bg-accent-soft text-accent-ink'
                 : 'text-faint hover:bg-hover hover:text-ink')
@@ -253,6 +263,32 @@ export function TaskItem({
         </div>
       </div>
 
+      {issue && (
+        <div
+          role="alert"
+          className="mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-bad-soft px-3 py-2 text-xs font-medium text-bad sm:mx-5"
+        >
+          <span aria-hidden="true" className="text-sm leading-none">
+            !
+          </span>
+          <span className="min-w-0 flex-1">{issue.message}</span>
+          <button
+            type="button"
+            onClick={issue.onRetry}
+            className="btn btn-quiet px-2 py-1 text-xs"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={issue.onDiscard}
+            className="btn btn-quiet px-2 py-1 text-xs text-bad"
+          >
+            Discard
+          </button>
+        </div>
+      )}
+
       {expanded && (
         <div id={detailsId} className="details-panel px-4 pb-4 sm:px-5 sm:pb-5">
           <div className="rounded-2xl border border-line bg-surface/80 p-4 shadow-sm sm:p-5">
@@ -266,7 +302,7 @@ export function TaskItem({
                 </span>
                 <div>
                   <p className="text-[13px] font-semibold text-ink">Progress &amp; notes</p>
-                  <p className="mt-0.5 text-[11px] text-faint">
+                  <p className="mt-0.5 text-xs text-soft">
                     A clear view of where this task stands.
                   </p>
                 </div>
@@ -324,7 +360,7 @@ export function TaskItem({
                   />
                   <div
                     aria-hidden="true"
-                    className="mt-2 flex justify-between px-0.5 text-[9px] font-semibold tabular-nums text-faint"
+                    className="mt-2 flex justify-between px-0.5 text-[11px] font-semibold tabular-nums text-faint-decor"
                   >
                     {QUICK_PROGRESS.map((tick) => (
                       <span key={tick} className={progress >= tick ? 'text-accent' : ''}>
@@ -360,7 +396,7 @@ export function TaskItem({
             </div>
 
             {readOnly && (
-              <p className="mt-4 flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-[11px] text-soft">
+              <p className="mt-4 flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-xs text-soft">
                 <span aria-hidden="true" className="text-accent">
                   ◉
                 </span>
@@ -373,7 +409,7 @@ export function TaskItem({
                 <label htmlFor={notesId} className="eyebrow">
                   Notes
                 </label>
-                <span className="text-[10px] tabular-nums text-faint">{notes.length}/2000</span>
+                <span className="text-xs tabular-nums text-soft">{notes.length}/2000</span>
               </div>
               <textarea
                 id={notesId}
@@ -387,7 +423,7 @@ export function TaskItem({
               />
             </div>
 
-            <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-[11px]">
+            <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs">
               <Detail label="Status">{task.done ? 'Completed' : `${progress}% complete`}</Detail>
               <Detail label="Priority">
                 <span className={`chip ${priority.badge}`}>
@@ -398,7 +434,7 @@ export function TaskItem({
               <Detail label="Deadline">
                 {task.dueDate ? (
                   <>
-                    {formatFullDate(task.dueDate, task.dueTime)}
+                    {formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}
                     {overdue && <span className="text-bad"> · overdue</span>}
                   </>
                 ) : (
@@ -412,7 +448,7 @@ export function TaskItem({
                     value={reassign.value}
                     onChange={(event) => reassign.onChange(event.target.value)}
                     aria-label="Reassign task"
-                    className="field w-auto cursor-pointer px-2 py-1 text-[11px] font-semibold"
+                    className="field w-auto cursor-pointer px-2 py-1 text-xs font-semibold"
                   >
                     {reassign.options.map((option) => (
                       <option key={option.id} value={option.id}>

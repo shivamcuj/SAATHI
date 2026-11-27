@@ -37,7 +37,7 @@ export function Toolbar({
   return (
     <div className="flex flex-col gap-3 border-b border-line p-4 sm:px-5 sm:flex-row sm:items-center">
       <div
-        role="tablist"
+        role="group"
         aria-label="Filter tasks"
         className="flex flex-none flex-wrap gap-1 rounded-[14px] bg-sunken p-1"
       >
@@ -48,8 +48,8 @@ export function Toolbar({
             <button
               key={value}
               type="button"
-              role="tab"
-              aria-selected={selected}
+              aria-pressed={selected}
+              aria-label={`Filter: ${FILTER_LABELS[value]}, ${counts[value]} ${counts[value] === 1 ? 'task' : 'tasks'}`}
               onClick={() => onFilterChange(value)}
               className={
                 'seg ' +
@@ -65,7 +65,7 @@ export function Toolbar({
               {FILTER_LABELS[value]}
               <span
                 className={
-                  'ml-1.5 text-[11px] font-semibold tabular-nums ' +
+                  'ml-1.5 text-xs font-semibold tabular-nums ' +
                   (selected && alert ? 'text-white/75' : 'text-faint')
                 }
               >
@@ -80,7 +80,7 @@ export function Toolbar({
         <div className="relative min-w-0 flex-1 sm:max-w-52">
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-faint"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-faint-decor"
           >
             ⌕
           </span>
@@ -88,7 +88,7 @@ export function Toolbar({
             type="search"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search tasks…"
+            placeholder="Search tasks and notes…"
             aria-label="Search tasks"
             className="field py-1.5 pl-8 text-xs"
           />

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { TeamTask } from '../types'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { TaskIssue, TeamTask } from '../types'
 import {
+  ApiError,
   createTeamTask,
   deleteTeamTask,
   getTeamTasks,
@@ -8,7 +9,7 @@ import {
   type TeamTaskInput,
   type TeamTaskPatch,
 } from '../lib/api'
-import { registerFlusher } from '../lib/flush'
+import { registerFlusher, type FlushOutcome } from '../lib/flush'
 
 const SAVE_DEBOUNCE_MS = 400
 const POLL_MS = 10000
@@ -19,8 +20,14 @@ function describe(error: unknown): string {
 
 interface PendingPatch {
   patch: TeamTaskPatch
+  /** Version the optimistic edit was based on, used as If-Match. */
+  version: number
   timer: number
+  /** Pre-edit task, restored when the user discards a failed edit. */
+  before: TeamTask
 }
+
+type TaskStatus = 'saving' | 'error' | 'saved'
 
 function applyLocalPatch(task: TeamTask, patch: TeamTaskPatch): TeamTask {
   const next: TeamTask = { ...task, ...patch }
@@ -31,22 +38,41 @@ function applyLocalPatch(task: TeamTask, patch: TeamTaskPatch): TeamTask {
   return next
 }
 
+/** A 409 carries the current task; adopt its version so a retry can succeed. */
+function conflictVersionFrom(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const data = error.data
+  if (!data || typeof data !== 'object') return null
+  const task = (data as { task?: unknown }).task
+  if (!task || typeof task !== 'object') return null
+  const version = (task as { version?: unknown }).version
+  return typeof version === 'number' && Number.isFinite(version) ? version : null
+}
+
 /**
- * A shared team board. Each edit is saved as its own PATCH (so two people
- * working on different tasks never overwrite each other), debounced per task,
- * and the board polls while visible to pick up teammates' changes.
+ * A shared team board. Each edit is saved as its own conditional PATCH (so two
+ * people working on different tasks never overwrite each other), debounced per
+ * task. Failed edits stay visible with retry/discard actions.
  */
 export function useTeamBoard(teamId: string) {
   const [tasks, setTasks] = useState<TeamTask[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [issues, setIssues] = useState<Record<string, TaskIssue>>({})
+  const [statuses, setStatuses] = useState<Record<string, TaskStatus>>({})
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
 
   const pending = useRef(new Map<string, PendingPatch>())
-  const inFlight = useRef(0)
+  const issuesRef = useRef<Record<string, TaskIssue>>({})
   const mounted = useRef(true)
   const teamIdRef = useRef(teamId)
   const tasksRef = useRef<TeamTask[]>(tasks)
+  const refreshSeq = useRef(0)
+
+  useLayoutEffect(() => {
+    tasksRef.current = tasks
+  }, [tasks])
 
   useEffect(() => {
     mounted.current = true
@@ -55,26 +81,69 @@ export function useTeamBoard(teamId: string) {
     }
   }, [])
 
-  useEffect(() => {
-    tasksRef.current = tasks
-  }, [tasks])
+  const putIssue = useCallback((taskId: string, issue: TaskIssue | null) => {
+    const next = { ...issuesRef.current }
+    if (issue) next[taskId] = issue
+    else delete next[taskId]
+    issuesRef.current = next
+    setIssues(next)
+  }, [])
+
+  const putStatus = useCallback((taskId: string, status: TaskStatus | null) => {
+    setStatuses((current) => {
+      const next = { ...current }
+      if (status) next[taskId] = status
+      else delete next[taskId]
+      return next
+    })
+  }, [])
 
   const refresh = useCallback(
-    async (silent: boolean) => {
-      if (pending.current.size > 0 || inFlight.current > 0) return
+    async (silent = false) => {
       const currentTeam = teamId
+      const seq = ++refreshSeq.current
       if (!silent) setLoading(true)
       try {
         const list = await getTeamTasks(currentTeam)
-        if (!mounted.current || teamIdRef.current !== currentTeam) return
-        setTasks(list)
+        if (!mounted.current || teamIdRef.current !== currentTeam || seq !== refreshSeq.current) {
+          return
+        }
+
+        // Keep locally edited/failed tasks intact; take everyone else's from
+        // the server without reordering the tasks the user is looking at.
+        const protectedIds = new Set<string>([
+          ...pending.current.keys(),
+          ...Object.keys(issuesRef.current),
+        ])
+        const local = tasksRef.current
+        const merged = local.flatMap((task) => {
+          if (protectedIds.has(task.id)) return [task]
+          const fresh = list.find((entry) => entry.id === task.id)
+          return fresh ? [fresh] : []
+        })
+        for (const task of list) {
+          if (!merged.some((entry) => entry.id === task.id)) merged.push(task)
+        }
+
+        setTasks(merged)
         setLoadError(null)
+        setLastSyncedAt(Date.now())
       } catch (err) {
-        if (mounted.current && teamIdRef.current === currentTeam && !silent) {
+        if (
+          mounted.current &&
+          teamIdRef.current === currentTeam &&
+          seq === refreshSeq.current &&
+          !silent
+        ) {
           setLoadError(describe(err))
         }
       } finally {
-        if (mounted.current && teamIdRef.current === currentTeam && !silent) {
+        if (
+          mounted.current &&
+          teamIdRef.current === currentTeam &&
+          seq === refreshSeq.current &&
+          !silent
+        ) {
           setLoading(false)
         }
       }
@@ -82,22 +151,27 @@ export function useTeamBoard(teamId: string) {
     [teamId],
   )
 
-  // Load on mount / team switch, and push any unsaved edits to the team we left.
+  const reload = useCallback(() => refresh(false), [refresh])
+
+  // Load on mount / team switch. Pending edits are flushed by Workspace before
+  // the board unmounts; clearing timers here is only a safety net.
   useEffect(() => {
     teamIdRef.current = teamId
+    refreshSeq.current += 1
     setTasks([])
+    tasksRef.current = []
     setLoadError(null)
     setError(null)
+    setLastSyncedAt(null)
+    issuesRef.current = {}
+    setIssues({})
+    setStatuses({})
     setLoading(true)
     void refresh(false)
 
     return () => {
-      const entries = [...pending.current.entries()]
+      for (const entry of pending.current.values()) window.clearTimeout(entry.timer)
       pending.current.clear()
-      for (const [taskId, entry] of entries) {
-        window.clearTimeout(entry.timer)
-        void updateTeamTask(teamId, taskId, entry.patch).catch(() => {})
-      }
     }
   }, [teamId, refresh])
 
@@ -119,73 +193,129 @@ export function useTeamBoard(teamId: string) {
   }, [loading, refresh])
 
   const sendPatch = useCallback(
-    (taskId: string, patch: TeamTaskPatch) => {
-      inFlight.current += 1
-      updateTeamTask(teamId, taskId, patch)
-        .then((saved) => {
-          if (!mounted.current || teamIdRef.current !== teamId) return
+    async (
+      taskId: string,
+      patch: TeamTaskPatch,
+      version: number,
+      before: TeamTask,
+    ): Promise<FlushOutcome> => {
+      putStatus(taskId, 'saving')
+      try {
+        const saved = await updateTeamTask(teamIdRef.current, taskId, patch, version)
+        if (!mounted.current || teamIdRef.current !== teamId) return { ok: true }
+        setTasks((current) =>
+          current.map((task) => (task.id === saved.id ? saved : task)),
+        )
+        putIssue(taskId, null)
+        putStatus(taskId, 'saved')
+        setError(null)
+        return { ok: true }
+      } catch (err) {
+        if (!mounted.current || teamIdRef.current !== teamId) return { ok: false, error: err }
+
+        const serverVersion = conflictVersionFrom(err)
+        if (serverVersion !== null) {
           setTasks((current) =>
             current.map((task) =>
-              task.id === saved.id && !pending.current.has(saved.id) ? saved : task,
+              task.id === taskId ? { ...task, version: serverVersion } : task,
             ),
           )
-          setError(null)
+        }
+
+        putIssue(taskId, {
+          message:
+            err instanceof ApiError && err.status === 409
+              ? 'This task changed on the server. Retry your edit or discard it.'
+              : describe(err),
+          onRetry: () => {
+            const current = tasksRef.current.find((task) => task.id === taskId)
+            putIssue(taskId, null)
+            void sendPatch(taskId, patch, current?.version ?? version, before)
+          },
+          onDiscard: () => {
+            const entry = pending.current.get(taskId)
+            if (entry) {
+              window.clearTimeout(entry.timer)
+              pending.current.delete(taskId)
+            }
+            putIssue(taskId, null)
+            putStatus(taskId, null)
+            setTasks((current) =>
+              current.map((task) => (task.id === taskId ? before : task)),
+            )
+          },
         })
-        .catch((err) => {
-          if (mounted.current) setError(describe(err))
-        })
-        .finally(() => {
-          inFlight.current -= 1
-        })
+        putStatus(taskId, 'error')
+        setError(describe(err))
+        return { ok: false, error: err }
+      }
     },
-    [teamId],
+    [putIssue, putStatus],
   )
 
-  const updateTask = useCallback(
-    (taskId: string, patch: TeamTaskPatch) => {
-      setTasks((current) =>
-        current.map((task) => (task.id === taskId ? applyLocalPatch(task, patch) : task)),
-      )
-      setError(null)
-
-      const existing = pending.current.get(taskId)
-      if (existing) window.clearTimeout(existing.timer)
-      const merged: TeamTaskPatch = { ...(existing?.patch ?? {}), ...patch }
-
-      const timer = window.setTimeout(() => {
-        pending.current.delete(taskId)
-        sendPatch(taskId, merged)
-      }, SAVE_DEBOUNCE_MS)
-
-      pending.current.set(taskId, { patch: merged, timer })
+  const sendPending = useCallback(
+    (taskId: string): Promise<FlushOutcome> => {
+      const entry = pending.current.get(taskId)
+      if (!entry) return Promise.resolve({ ok: true })
+      pending.current.delete(taskId)
+      window.clearTimeout(entry.timer)
+      return sendPatch(taskId, entry.patch, entry.version, entry.before)
     },
     [sendPatch],
   )
 
-  /** Sends every debounced edit immediately (used before signing out/switching). */
-  const flush = useCallback(async () => {
+  const updateTask = useCallback(
+    (taskId: string, patch: TeamTaskPatch) => {
+      const current = tasksRef.current.find((task) => task.id === taskId)
+      if (!current) return
+
+      const existing = pending.current.get(taskId)
+      const before = existing?.before ?? current
+      const version = existing?.version ?? current.version
+      const merged: TeamTaskPatch = { ...(existing?.patch ?? {}), ...patch }
+
+      setTasks((list) =>
+        list.map((task) => (task.id === taskId ? applyLocalPatch(task, patch) : task)),
+      )
+      putIssue(taskId, null)
+      putStatus(taskId, 'saving')
+      setError(null)
+
+      if (existing) window.clearTimeout(existing.timer)
+      const timer = window.setTimeout(() => {
+        void sendPending(taskId)
+      }, SAVE_DEBOUNCE_MS)
+      pending.current.set(taskId, { patch: merged, version, timer, before })
+    },
+    [putIssue, putStatus, sendPending],
+  )
+
+  /** Sends every debounced edit immediately; failures become task issues. */
+  const flush = useCallback(async (): Promise<FlushOutcome[]> => {
     const entries = [...pending.current.entries()]
     pending.current.clear()
     for (const [, entry] of entries) window.clearTimeout(entry.timer)
-    await Promise.allSettled(
-      entries.map(([taskId, entry]) => updateTeamTask(teamId, taskId, entry.patch)),
+    return Promise.all(
+      entries.map(([taskId, entry]) =>
+        sendPatch(taskId, entry.patch, entry.version, entry.before),
+      ),
     )
-  }, [teamId])
+  }, [sendPatch])
 
   useEffect(() => registerFlusher(flush), [flush])
 
   const addTask = useCallback(
-    async (input: TeamTaskInput) => {
+    async (input: TeamTaskInput): Promise<boolean> => {
       try {
         const task = await createTeamTask(teamId, input)
         if (mounted.current && teamIdRef.current === teamId) {
           setTasks((current) => [...current, task])
           setError(null)
         }
-        return task
+        return true
       } catch (err) {
         if (mounted.current) setError(describe(err))
-        return null
+        return false
       }
     },
     [teamId],
@@ -193,16 +323,21 @@ export function useTeamBoard(teamId: string) {
 
   const deleteTask = useCallback(
     async (taskId: string) => {
+      const task = tasksRef.current.find((entry) => entry.id === taskId)
+      if (!task) return
+
       const entry = pending.current.get(taskId)
       if (entry) {
         window.clearTimeout(entry.timer)
         pending.current.delete(taskId)
       }
+      putIssue(taskId, null)
+      putStatus(taskId, null)
 
       const snapshot = tasksRef.current
-      setTasks((current) => current.filter((task) => task.id !== taskId))
+      setTasks((current) => current.filter((item) => item.id !== taskId))
       try {
-        await deleteTeamTask(teamId, taskId)
+        await deleteTeamTask(teamId, taskId, task.version)
         if (mounted.current) setError(null)
       } catch (err) {
         if (mounted.current) {
@@ -211,7 +346,14 @@ export function useTeamBoard(teamId: string) {
         }
       }
     },
-    [teamId],
+    [putIssue, putStatus, teamId],
+  )
+
+  const dismissIssue = useCallback(
+    (taskId: string) => {
+      putIssue(taskId, null)
+    },
+    [putIssue],
   )
 
   return {
@@ -223,6 +365,12 @@ export function useTeamBoard(teamId: string) {
     addTask,
     updateTask,
     deleteTask,
-    reload: () => refresh(false),
+    refresh,
+    reload,
+    flush,
+    issues,
+    dismissIssue,
+    statuses,
+    lastSyncedAt,
   }
 }

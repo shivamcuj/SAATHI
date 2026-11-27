@@ -10,7 +10,7 @@ interface AddTaskFormProps {
     dueDate: string | null,
     dueTime: string | null,
     assigneeId?: string,
-  ) => void
+  ) => Promise<boolean>
   /** Shown to hosts so a new team task can go straight to a teammate. */
   assignees?: AssigneeOption[]
   defaultAssigneeId?: string
@@ -22,25 +22,42 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
   const [dueDate, setDueDate] = useState('')
   const [dueTime, setDueTime] = useState('')
   const [assigneeId, setAssigneeId] = useState(defaultAssigneeId ?? '')
+  const [submitting, setSubmitting] = useState(false)
+  const [addError, setAddError] = useState<string | null>(null)
   const textRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     setAssigneeId(defaultAssigneeId ?? '')
   }, [defaultAssigneeId])
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!text.trim()) {
       textRef.current?.focus()
       return
     }
+    if (submitting) return
 
-    onAdd(text, priority, dueDate || null, dueTime || null, assigneeId || undefined)
-    setText('')
-    setPriority('medium')
-    setDueDate('')
-    setDueTime('')
-    textRef.current?.focus()
+    setAddError(null)
+    setSubmitting(true)
+    try {
+      const saved = await onAdd(text, priority, dueDate || null, dueTime || null, assigneeId || undefined)
+      if (!saved) {
+        setAddError('Could not add this task. Check your connection and try again.')
+        textRef.current?.focus()
+        return
+      }
+      setText('')
+      setPriority('medium')
+      setDueDate('')
+      setDueTime('')
+      textRef.current?.focus()
+    } catch {
+      setAddError('Could not add this task. Check your connection and try again.')
+      textRef.current?.focus()
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -54,7 +71,10 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           ref={textRef}
           type="text"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value)
+            if (addError) setAddError(null)
+          }}
           placeholder="What needs doing?"
           maxLength={500}
           autoComplete="off"
@@ -62,13 +82,22 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           className="field min-w-0 flex-1 rounded-xl py-2.5 pl-3.5 text-[13px] shadow-sm"
         />
 
-        <button type="submit" className="btn btn-primary flex-none px-5 py-2.5">
+        <button
+          type="submit"
+          disabled={submitting}
+          className="btn btn-primary flex-none px-5 py-2.5"
+        >
           <span aria-hidden="true" className="text-base leading-none">
             +
           </span>
-          Add task
+          {submitting ? 'Adding…' : 'Add task'}
         </button>
       </div>
+      {addError && (
+        <p role="alert" className="mt-2 text-[11px] font-medium text-bad">
+          {addError}
+        </p>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
@@ -117,17 +146,22 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           <input
             type="date"
             value={dueDate}
-            onChange={(event) => setDueDate(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setDueDate(value)
+              if (!value) setDueTime('')
+            }}
             aria-label="Deadline date (optional)"
             className="cursor-pointer bg-transparent text-xs font-medium text-ink outline-none dark:[color-scheme:dark]"
           />
           <input
             type="time"
             value={dueTime}
+            disabled={!dueDate}
             onChange={(event) => setDueTime(event.target.value)}
             aria-label="Deadline time (optional)"
-            title="Optional time"
-            className="w-[4.5rem] cursor-pointer bg-transparent text-xs font-medium text-ink outline-none dark:[color-scheme:dark]"
+            title={dueDate ? 'Optional time' : 'Choose a deadline date first'}
+            className="w-[4.5rem] cursor-pointer bg-transparent text-xs font-medium text-ink outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:[color-scheme:dark]"
           />
         </label>
 

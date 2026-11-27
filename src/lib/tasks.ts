@@ -5,6 +5,12 @@ const MAX_TEXT_LENGTH = 500
 const MAX_NOTES_LENGTH = 2000
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 
+/** Extra deadline metadata accepted by the date formatters. */
+interface DueDetails {
+  dueAt?: string | null
+  dueTimeZone?: string | null
+}
+
 export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -18,13 +24,22 @@ export function createTask(
 ): Task | null {
   const trimmed = text.trim()
   if (!trimmed) return null
+
+  const date = dueDate && parseDateKey(dueDate) ? dueDate : null
+  const time = date ? parseTime(dueTime) : null
+  const zone = date ? viewerTimeZone() : null
+  const instant = date && time ? deadlineInstant(date, time, zone) : null
+
   return {
     id: newId(),
     text: trimmed.slice(0, MAX_TEXT_LENGTH),
     done: false,
     priority,
-    dueDate: dueDate || null,
-    dueTime: parseTime(dueTime),
+    dueDate: date,
+    // A time is meaningless without a date, and so is its instant/zone.
+    dueTime: time,
+    dueAt: instant ?? null,
+    dueTimeZone: instant && zone ? zone : null,
     progress: 0,
     notes: '',
     createdAt: Date.now(),
@@ -107,7 +122,13 @@ export function filterTasks(
     if (filter === 'pending' && task.done) return false
     if (filter === 'completed' && !task.done) return false
     if (filter === 'overdue' && !isOverdue(task, now)) return false
-    if (needle && !task.text.toLowerCase().includes(needle)) return false
+    if (
+      needle &&
+      !task.text.toLowerCase().includes(needle) &&
+      !(task.notes ?? '').toLowerCase().includes(needle)
+    ) {
+      return false
+    }
     return true
   })
 }
@@ -138,13 +159,12 @@ export function sortTasks(tasks: Task[], sortBy: SortBy): Task[] {
       case 'priority':
         return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || a.createdAt - b.createdAt
       case 'dueDate': {
-        if (!a.dueDate && !b.dueDate) return a.createdAt - b.createdAt
-        if (!a.dueDate) return 1
-        if (!b.dueDate) return -1
-        // Including HH:MM keeps earlier times on the same day ahead of later ones.
-        const aKey = a.dueDate + (parseTime(a.dueTime) ? `T${a.dueTime}` : '')
-        const bKey = b.dueDate + (parseTime(b.dueTime) ? `T${b.dueTime}` : '')
-        return aKey.localeCompare(bKey) || a.createdAt - b.createdAt
+        const aValue = dueSortValue(a)
+        const bValue = dueSortValue(b)
+        if (aValue === null && bValue === null) return a.createdAt - b.createdAt
+        if (aValue === null) return 1
+        if (bValue === null) return -1
+        return aValue - bValue || a.createdAt - b.createdAt
       }
       default:
         return b.createdAt - a.createdAt
@@ -160,7 +180,122 @@ export function dateKey(date: Date = new Date()): string {
   return `${year}-${month}-${day}`
 }
 
-/** Deadline as a local Date; a time-bearing deadline keeps its clock time. */
+/** Viewer's IANA zone, when the runtime provides one. */
+export function viewerTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
+  } catch {
+    return null
+  }
+}
+
+function parseInstant(value: unknown): Date | null {
+  if (typeof value !== 'string' || !value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+interface ZonedParts {
+  year: number
+  month: number
+  day: number
+  hour: number
+  minute: number
+  second: number
+}
+
+/** Wall-clock parts of an instant in an IANA zone, or null for an invalid zone. */
+function zonedParts(instant: Date, timeZone: string): ZonedParts | null {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(instant)
+
+    const read = (type: string): number => {
+      const value = parts.find((part) => part.type === type)?.value
+      return value === undefined ? Number.NaN : Number(value)
+    }
+
+    const result: ZonedParts = {
+      year: read('year'),
+      month: read('month'),
+      day: read('day'),
+      hour: read('hour'),
+      minute: read('minute'),
+      second: read('second'),
+    }
+    return Object.values(result).some(Number.isNaN) ? null : result
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Converts a wall-clock deadline in `timeZone` into an ISO instant. The offset
+ * is discovered with `formatToParts` and applied twice, which handles DST
+ * transitions without needing a timezone database in the client.
+ */
+export function deadlineInstant(
+  dueDate: string,
+  dueTime: string,
+  timeZone?: string | null,
+): string | null {
+  const day = parseDateKey(dueDate)
+  const time = parseTime(dueTime)
+  if (!day || !time) return null
+
+  const [hour, minute] = time.split(':').map(Number)
+  const wallClockAsUtc = Date.UTC(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate(),
+    hour,
+    minute,
+    0,
+    0,
+  )
+  if (!Number.isFinite(wallClockAsUtc)) return null
+
+  const zone = timeZone === undefined ? viewerTimeZone() : timeZone
+  if (!zone) {
+    const local = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0)
+    return Number.isNaN(local.getTime()) ? null : local.toISOString()
+  }
+
+  const offsetFor = (instant: Date): number | null => {
+    const parts = zonedParts(instant, zone)
+    if (!parts) return null
+    return (
+      Date.UTC(
+        parts.year,
+        parts.month - 1,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+      ) - instant.getTime()
+    )
+  }
+
+  const firstOffset = offsetFor(new Date(wallClockAsUtc))
+  if (firstOffset === null) return null
+
+  const instant = new Date(wallClockAsUtc - firstOffset)
+  const secondOffset = offsetFor(instant)
+  if (secondOffset === null) return null
+
+  const adjusted = new Date(wallClockAsUtc - secondOffset)
+  return Number.isNaN(adjusted.getTime()) ? null : adjusted.toISOString()
+}
+
+/** Legacy local deadline as a Date; a time-bearing deadline keeps its clock time. */
 function dueMoment(task: Task): Date | null {
   if (!task.dueDate) return null
   const date = parseDateKey(task.dueDate)
@@ -173,8 +308,25 @@ function dueMoment(task: Task): Date | null {
   return date
 }
 
+/** Sort key in milliseconds, using the real instant whenever one is available. */
+function dueSortValue(task: Task): number | null {
+  if (!task.dueDate) return null
+  const instant = parseInstant(task.dueAt)
+  if (instant) return instant.getTime()
+  const moment = dueMoment(task)
+  return moment ? moment.getTime() : null
+}
+
 export function isOverdue(task: Task, now: Date = new Date()): boolean {
   if (!task.dueDate || task.done) return false
+
+  const instant = parseInstant(task.dueAt)
+  if (instant) {
+    // A date-only deadline still becomes overdue on the following day, even
+    // when its instant was supplied by the server.
+    if (!parseTime(task.dueTime)) return dateKey(instant) < dateKey(now)
+    return instant.getTime() < now.getTime()
+  }
 
   // With a time, the task is overdue the moment that time passes. A date-only
   // deadline keeps the original behaviour: overdue from the following day.
@@ -184,7 +336,10 @@ export function isOverdue(task: Task, now: Date = new Date()): boolean {
 }
 
 export function isDueToday(task: Task, now: Date = new Date()): boolean {
-  return !task.done && task.dueDate === dateKey(now)
+  if (!task.dueDate || task.done) return false
+  const instant = parseInstant(task.dueAt)
+  if (instant) return dateKey(instant) === dateKey(now)
+  return task.dueDate === dateKey(now)
 }
 
 function timeSuffix(dueTime?: string | null): string {
@@ -192,21 +347,100 @@ function timeSuffix(dueTime?: string | null): string {
   return time ? `, ${formatTime(time)}` : ''
 }
 
+function detailsFrom(
+  dueAtOrDetails?: string | null | DueDetails,
+  dueTimeZone?: string | null,
+): DueDetails {
+  if (typeof dueAtOrDetails === 'string') {
+    return { dueAt: dueAtOrDetails, dueTimeZone: dueTimeZone ?? null }
+  }
+  if (dueAtOrDetails && typeof dueAtOrDetails === 'object') {
+    return {
+      dueAt: dueAtOrDetails.dueAt ?? null,
+      dueTimeZone: dueAtOrDetails.dueTimeZone ?? dueTimeZone ?? null,
+    }
+  }
+  return { dueAt: null, dueTimeZone: dueTimeZone ?? null }
+}
+
+/** Short zone label when a deadline was authored in another zone. */
+function zoneSuffix(instant: Date, timeZone?: string | null): string {
+  if (!timeZone) return ''
+  const viewer = viewerTimeZone()
+  if (viewer && viewer.toLowerCase() === timeZone.toLowerCase()) return ''
+
+  const labelFor = (locale?: string): string | undefined => {
+    try {
+      return new Intl.DateTimeFormat(locale, {
+        timeZone,
+        timeZoneName: 'short',
+      })
+        .formatToParts(instant)
+        .find((part) => part.type === 'timeZoneName')?.value
+    } catch {
+      return undefined
+    }
+  }
+
+  let label = labelFor()
+  // Some locales render "GMT+5:30"; prefer a named abbreviation such as IST
+  // when Intl can provide one, while keeping the viewer's locale by default.
+  if (label && /\d/.test(label)) {
+    for (const locale of ['en-IN', 'en-AU']) {
+      const alternative = labelFor(locale)
+      if (alternative && !/\d/.test(alternative) && alternative !== 'GMT') {
+        label = alternative
+        break
+      }
+    }
+  }
+  return label ? ` ${label}` : ''
+}
+
 /** "Today, 9:00 AM" / "Tomorrow" / "Nov 12" / "Nov 12, 2027, 2:30 PM" */
 export function formatDueDate(
   due: string,
   dueTime?: string | null,
   now: Date = new Date(),
+  dueAtOrDetails?: string | null | DueDetails,
+  dueTimeZone?: string | null,
 ): string {
-  const suffix = timeSuffix(dueTime)
-  if (due === dateKey(now)) return `Today${suffix}`
+  const { dueAt, dueTimeZone: zone } = detailsFrom(dueAtOrDetails, dueTimeZone)
+  const instant = parseInstant(dueAt)
+
+  if (instant) {
+    // Date-only deadlines keep their old label; only timed ones show a clock.
+    const dateOnly = !parseTime(dueTime) && !instant.getHours() && !instant.getMinutes()
+    const clock = instant.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    const suffix = dateOnly ? '' : `, ${clock}${zoneSuffix(instant, zone)}`
+    if (dateKey(instant) === dateKey(now)) return `Today${suffix}`
+
+    const tomorrow = new Date(now)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    if (dateKey(instant) === dateKey(tomorrow)) return `Tomorrow${suffix}`
+
+    const sameYear = instant.getFullYear() === now.getFullYear()
+    return (
+      instant.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        ...(sameYear ? {} : { year: 'numeric' }),
+      }) + suffix
+    )
+  }
+
+  const legacySuffix = timeSuffix(dueTime)
+  if (due === dateKey(now)) return `Today${legacySuffix}`
 
   const tomorrow = new Date(now)
   tomorrow.setDate(tomorrow.getDate() + 1)
-  if (due === dateKey(tomorrow)) return `Tomorrow${suffix}`
+  if (due === dateKey(tomorrow)) return `Tomorrow${legacySuffix}`
 
   const parsed = parseDateKey(due)
-  if (!parsed) return due + suffix
+  if (!parsed) return due + legacySuffix
 
   const sameYear = parsed.getFullYear() === now.getFullYear()
   return (
@@ -214,7 +448,7 @@ export function formatDueDate(
       month: 'short',
       day: 'numeric',
       ...(sameYear ? {} : { year: 'numeric' }),
-    }) + suffix
+    }) + legacySuffix
   )
 }
 
@@ -222,11 +456,39 @@ export function parseDateKey(key: string): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key)
   if (!match) return null
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  return Number.isNaN(date.getTime()) ? null : date
+  if (Number.isNaN(date.getTime())) return null
+  // Rejects rolled-over values such as 2026-02-30 and 2026-13-01.
+  return dateKey(date) === key ? date : null
 }
 
 /** "Wed, Nov 12, 2026, 9:00 AM" — used in the task detail panel. */
-export function formatFullDate(key: string, dueTime?: string | null): string {
+export function formatFullDate(
+  key: string,
+  dueTime?: string | null,
+  dueAtOrDetails?: string | null | DueDetails | Date,
+  dueTimeZone?: string | null,
+): string {
+  const details =
+    dueAtOrDetails instanceof Date ? undefined : detailsFrom(dueAtOrDetails, dueTimeZone)
+  const instant = details ? parseInstant(details.dueAt) : null
+
+  if (instant) {
+    const dateOnly = !parseTime(dueTime) && !instant.getHours() && !instant.getMinutes()
+    const clock = instant.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+    const suffix = dateOnly ? '' : `, ${clock}${zoneSuffix(instant, details?.dueTimeZone)}`
+    return (
+      instant.toLocaleDateString(undefined, {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }) + suffix
+    )
+  }
+
   const date = parseDateKey(key)
   const suffix = timeSuffix(dueTime)
   if (!date) return key + suffix
@@ -275,6 +537,15 @@ export function parseTasks(raw: unknown): Task[] | null {
 
     const dueDate =
       typeof record.dueDate === 'string' && parseDateKey(record.dueDate) ? record.dueDate : null
+    const dueTime = dueDate ? parseTime(record.dueTime) : null
+    const dueAt =
+      dueDate && typeof record.dueAt === 'string' && parseInstant(record.dueAt)
+        ? record.dueAt
+        : null
+    const dueTimeZone =
+      dueDate && typeof record.dueTimeZone === 'string' && record.dueTimeZone
+        ? record.dueTimeZone
+        : null
 
     return [
       {
@@ -283,7 +554,9 @@ export function parseTasks(raw: unknown): Task[] | null {
         done: progress === 100,
         priority,
         dueDate,
-        dueTime: dueDate ? parseTime(record.dueTime) : null,
+        dueTime,
+        dueAt,
+        dueTimeZone,
         progress,
         notes: typeof record.notes === 'string' ? record.notes.slice(0, MAX_NOTES_LENGTH) : '',
         createdAt: typeof record.createdAt === 'number' ? record.createdAt : Date.now(),

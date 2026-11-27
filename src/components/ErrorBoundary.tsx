@@ -20,11 +20,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return { error }
   }
 
-  componentDidCatch(error: Error, _info: ErrorInfo) {
-    console.error('Uncaught error in the task list:', error)
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Uncaught error in the task list:', error, info)
   }
 
   private handleReload = () => {
+    // A fresh document is the only way to clear state that is throwing on
+    // every render (including state restored from storage).
     window.location.reload()
   }
 
@@ -35,28 +37,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 text-center">
         <h1 className="text-2xl font-bold">Something went wrong</h1>
-        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-2 text-sm text-soft">
           The app hit an unexpected error. Your tasks are saved to your account — reload to carry
           on.
         </p>
 
-        <pre className="mt-5 max-h-40 overflow-auto rounded-xl bg-slate-200/70 p-3 text-left text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+        <pre className="mt-5 max-h-40 overflow-auto rounded-xl bg-sunken p-3 text-left text-xs text-soft">
           {error.message}
         </pre>
 
         <div className="mt-5 flex justify-center gap-2">
-          <button
-            type="button"
-            onClick={this.handleReload}
-            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-          >
+          <button type="button" onClick={this.handleReload} className="btn btn-primary">
             Reload
           </button>
-          <button
-            type="button"
-            onClick={() => this.setState({ error: null })}
-            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
+          <button type="button" onClick={this.handleReload} className="btn btn-quiet">
             Dismiss
           </button>
         </div>

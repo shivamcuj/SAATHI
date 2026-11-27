@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Filter, ReassignControl, Task } from '../types'
+import type { Filter, ReassignControl, Task, TaskIssue } from '../types'
 import { TaskItem } from './TaskItem'
 
 interface TaskListProps {
@@ -17,6 +17,10 @@ interface TaskListProps {
   isReadOnly?: (task: Task) => boolean
   canTrackFor?: (task: Task) => boolean
   reassignFor?: (task: Task) => ReassignControl | null
+  /** Per-task warning with Retry/Discard actions, rendered inside the task row. */
+  issueFor?: (task: Task) => TaskIssue | null
+  /** Why the list is empty, so the message can be specific. */
+  emptyReason?: 'none' | 'filter' | 'query' | 'assignee'
 }
 
 export function TaskList({
@@ -33,9 +37,18 @@ export function TaskList({
   isReadOnly,
   canTrackFor,
   reassignFor,
+  issueFor,
+  emptyReason = 'none',
 }: TaskListProps) {
   if (tasks.length === 0) {
-    return <EmptyState filter={filter} query={query} hasAnyTask={hasAnyTask} />
+    return (
+      <EmptyState
+        filter={filter}
+        query={query}
+        hasAnyTask={hasAnyTask}
+        emptyReason={emptyReason}
+      />
+    )
   }
 
   return (
@@ -53,6 +66,7 @@ export function TaskList({
           canTrack={canTrackFor?.(task) ?? true}
           meta={renderMeta?.(task)}
           reassign={reassignFor?.(task)}
+          issue={issueFor?.(task) ?? null}
         />
       ))}
     </ul>
@@ -63,26 +77,42 @@ function EmptyState({
   filter,
   query,
   hasAnyTask,
+  emptyReason,
 }: {
   filter: Filter
   query: string
   hasAnyTask: boolean
+  emptyReason: 'none' | 'filter' | 'query' | 'assignee'
 }) {
+  const reason =
+    emptyReason !== 'none'
+      ? emptyReason
+      : query.trim()
+        ? 'query'
+        : hasAnyTask && filter !== 'all'
+          ? 'filter'
+          : 'none'
+
   let glyph = '✦'
   let message = 'Nothing here yet. Add your first task above.'
 
-  if (query.trim()) {
+  if (reason === 'assignee') {
+    glyph = '◉'
+    message = 'No tasks for this person.'
+  } else if (reason === 'query') {
     glyph = '⌕'
-    message = `No tasks match “${query.trim()}”.`
-  } else if (hasAnyTask && filter === 'pending') {
-    glyph = '✓'
-    message = 'Nothing pending — you are all caught up.'
-  } else if (hasAnyTask && filter === 'overdue') {
-    glyph = '◎'
-    message = 'No overdue tasks. Nice work.'
-  } else if (hasAnyTask && filter === 'completed') {
-    glyph = '✎'
-    message = 'No completed tasks yet.'
+    message = query.trim() ? `No tasks match “${query.trim()}”.` : 'No tasks match your search.'
+  } else if (reason === 'filter') {
+    if (filter === 'pending') {
+      glyph = '✓'
+      message = 'Nothing pending — you are all caught up.'
+    } else if (filter === 'overdue') {
+      glyph = '◎'
+      message = 'No overdue tasks. Nice work.'
+    } else if (filter === 'completed') {
+      glyph = '✎'
+      message = 'No completed tasks yet.'
+    }
   }
 
   return (

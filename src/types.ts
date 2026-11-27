@@ -15,6 +15,10 @@ export interface Task {
   dueDate: string | null
   /** Optional local time in `HH:MM` (24-hour) form; null means a date-only deadline. */
   dueTime: string | null
+  /** Absolute deadline as an ISO instant, when the server supplied one. */
+  dueAt?: string | null
+  /** IANA time zone the local deadline was entered in, when known. */
+  dueTimeZone?: string | null
   /** 0–100. Kept in sync with `done`: 100 means done, anything less means open. */
   progress: number
   /** Free-form progress notes, e.g. "finished the outline". */
@@ -54,6 +58,8 @@ export interface TeamTask extends Task {
   /** User id of the current assignee. Only that person and the host may edit. */
   assigneeId: string
   updatedAt: number
+  /** Optimistic-concurrency token; must be sent as If-Match on PATCH/DELETE. */
+  version: number
 }
 
 export type WorkspaceView = { kind: 'personal' } | { kind: 'team'; teamId: string }
@@ -69,4 +75,11 @@ export interface ReassignControl {
   options: AssigneeOption[]
   value: string
   onChange: (userId: string) => void
+}
+
+/** A failed team-task edit, kept visible until the user retries or discards it. */
+export interface TaskIssue {
+  message: string
+  onRetry: () => void
+  onDiscard: () => void
 }

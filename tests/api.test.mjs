@@ -1,0 +1,290 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createServer } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createApi } from '../server/api.mjs'
+
+const dataDir = mkdtempSync(join(tmpdir(), 'saathi-api-test-'))
+const api = createApi({ dataDir, appOrigin: 'http://localhost' })
+const server = createServer(api.handle)
+let base = ''
+
+beforeAll(async () => {
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  base = `http://127.0.0.1:${server.address().port}`
+})
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve))
+  rmSync(dataDir, { recursive: true, force: true })
+})
+
+async function call(path, { method = 'GET', cookie, body, headers = {} } = {}) {
+  const response = await fetch(base + path, {
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await response.text()
+  return {
+    status: response.status,
+    etag: response.headers.get('etag'),
+    cookie: (response.headers.getSetCookie?.()[0] ?? '').split(';')[0],
+    json: text ? JSON.parse(text) : null,
+  }
+}
+
+async function register(email) {
+  const result = await call('/api/auth/register', {
+    method: 'POST',
+    body: { email, password: 'password-1234' },
+  })
+  expect(result.status).toBe(201)
+  return result.cookie
+}
+
+async function me(cookie) {
+  const result = await call('/api/auth/me', { cookie })
+  expect(result.status).toBe(200)
+  return result.json.user
+}
+
+describe('personal task revisions', () => {
+  it('requires a current revision and returns one', async () => {
+    const cookie = await register('revision@example.com')
+
+    const initial = await call('/api/tasks', { cookie })
+    expect(initial.status).toBe(200)
+    expect(initial.json.revision).toBe(0)
+
+    const missing = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      body: { tasks: [] },
+    })
+    expect(missing.status).toBe(428)
+
+    const saved = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: {
+        tasks: [
+          {
+            id: 't1',
+            text: 'First task',
+            priority: 'high',
+            dueDate: null,
+            dueTime: null,
+            progress: 0,
+            notes: '',
+            createdAt: 1700000000000,
+          },
+        ],
+      },
+    })
+    expect(saved.status).toBe(200)
+    expect(saved.json.revision).toBe(1)
+    expect(saved.etag).toBe('"1"')
+
+    const stale = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: { tasks: [] },
+    })
+    expect(stale.status).toBe(409)
+    expect(stale.json.revision).toBe(1)
+    expect(stale.json.tasks).toHaveLength(1)
+  })
+
+  it('rejects invalid tasks instead of silently dropping them', async () => {
+    const cookie = await register('validation@example.com')
+    const badDate = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: {
+        tasks: [
+          {
+            text: 'Impossible date',
+            dueDate: '2026-02-31',
+            dueTime: null,
+            progress: 0,
+            notes: '',
+          },
+        ],
+      },
+    })
+    expect(badDate.status).toBe(422)
+
+    const badNotes = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: { tasks: [{ text: 'Too long', notes: 'x'.repeat(2001), progress: 0 }] },
+    })
+    expect(badNotes.status).toBe(422)
+  })
+
+  it('accepts client-shaped undated tasks with null deadline metadata', async () => {
+    const cookie = await register('client-shape@example.com')
+    const saved = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: {
+        tasks: [
+          {
+            id: 'client-1',
+            text: 'From the browser',
+            done: false,
+            priority: 'medium',
+            dueDate: null,
+            dueTime: null,
+            dueAt: null,
+            dueTimeZone: null,
+            progress: 0,
+            notes: '',
+            createdAt: 1700000000000,
+          },
+        ],
+      },
+    })
+    expect(saved.status).toBe(200)
+    expect(saved.json.tasks[0]).toMatchObject({ text: 'From the browser', done: false })
+    expect(saved.json.tasks[0].dueAt).toBeUndefined()
+  })
+})
+
+describe('team task versions and permissions', () => {
+  it('rejects stale writes while preserving the permission model', async () => {
+    const host = await register('host@example.com')
+    const created = await call('/api/teams', {
+      method: 'POST',
+      cookie: host,
+      body: { name: 'Version Crew' },
+    })
+    expect(created.status).toBe(201)
+    const teamId = created.json.team.id
+
+    const added = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: host,
+      body: { text: 'Shared work', priority: 'medium', dueDate: null, dueTime: null },
+    })
+    expect(added.status).toBe(201)
+    expect(added.json.task.version).toBe(1)
+
+    const missing = await call(`/api/teams/${teamId}/tasks/${added.json.task.id}`, {
+      method: 'PATCH',
+      cookie: host,
+      body: { progress: 25 },
+    })
+    expect(missing.status).toBe(428)
+
+    const stale = await call(`/api/teams/${teamId}/tasks/${added.json.task.id}`, {
+      method: 'PATCH',
+      cookie: host,
+      headers: { 'If-Match': '"99"' },
+      body: { progress: 25 },
+    })
+    expect(stale.status).toBe(409)
+
+    const updated = await call(`/api/teams/${teamId}/tasks/${added.json.task.id}`, {
+      method: 'PATCH',
+      cookie: host,
+      headers: { 'If-Match': '"1"' },
+      body: { progress: 25 },
+    })
+    expect(updated.status).toBe(200)
+    expect(updated.json.task.version).toBe(2)
+    expect(updated.json.task.progress).toBe(25)
+
+    const mate = await register('mate@example.com')
+    const joined = await call(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: host,
+      body: { email: 'mate@example.com' },
+    })
+    expect(joined.status).toBe(200)
+
+    const memberEdit = await call(`/api/teams/${teamId}/tasks/${added.json.task.id}`, {
+      method: 'PATCH',
+      cookie: mate,
+      headers: { 'If-Match': '"2"' },
+      body: { text: 'hijacked' },
+    })
+    expect(memberEdit.status).toBe(403)
+
+    const memberTrack = await call(`/api/teams/${teamId}/tasks/${added.json.task.id}`, {
+      method: 'PATCH',
+      cookie: mate,
+      headers: { 'If-Match': '"2"' },
+      body: { progress: 75 },
+    })
+    expect(memberTrack.status).toBe(200)
+    expect(memberTrack.json.task.version).toBe(3)
+  })
+})
+
+describe('assigned tasks across teams', () => {
+  it('returns only tasks assigned to the signed-in member, with team context', async () => {
+    const host = await register('assigned-host@example.com')
+    const mate = await register('assigned-mate@example.com')
+    const mateId = (await me(mate)).id
+
+    const created = await call('/api/teams', {
+      method: 'POST',
+      cookie: host,
+      body: { name: 'Assigned Crew' },
+    })
+    expect(created.status).toBe(201)
+    const teamId = created.json.team.id
+
+    const addedMate = await call(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: host,
+      body: { email: 'assigned-mate@example.com' },
+    })
+    expect(addedMate.status).toBe(200)
+
+    const mine = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: host,
+      body: {
+        text: 'Handed to mate',
+        priority: 'high',
+        dueDate: null,
+        dueTime: null,
+        assigneeId: mateId,
+      },
+    })
+    expect(mine.status).toBe(201)
+
+    const theirs = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: host,
+      body: { text: 'Kept by host', priority: 'low', dueDate: null, dueTime: null },
+    })
+    expect(theirs.status).toBe(201)
+
+    const mateView = await call('/api/me/assigned-tasks', { cookie: mate })
+    expect(mateView.status).toBe(200)
+    expect(mateView.json.tasks).toHaveLength(1)
+    expect(mateView.json.tasks[0]).toMatchObject({
+      id: mine.json.task.id,
+      teamId,
+      teamName: 'Assigned Crew',
+    })
+
+    const hostView = await call('/api/me/assigned-tasks', { cookie: host })
+    expect(hostView.status).toBe(200)
+    expect(hostView.json.tasks.map((task) => task.id)).not.toContain(mine.json.task.id)
+  })
+})

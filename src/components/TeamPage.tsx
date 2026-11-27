@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
   AssigneeOption,
@@ -12,7 +12,7 @@ import type {
 } from '../types'
 import { useTeamBoard } from '../hooks/useTeamBoard'
 import { canEditTeamTask, canTrackTeamTask, memberLabel } from '../lib/team'
-import { countTasks, filterTasks, sortTasks } from '../lib/tasks'
+import { countTasks, filterTasks, formatDateTime, sortTasks } from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
@@ -66,6 +66,11 @@ export function TeamPage({
   const [renaming, setRenaming] = useState(false)
   const [teamName, setTeamName] = useState(team.name)
   const [renameError, setRenameError] = useState<string | null>(null)
+  const renameRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (renaming) renameRef.current?.focus()
+  }, [renaming])
 
   const isHost = team.role === 'owner'
 
@@ -107,8 +112,8 @@ export function TeamPage({
     dueDate: string | null,
     dueTime: string | null,
     assigneeId?: string,
-  ) {
-    await board.addTask({
+  ): Promise<boolean> {
+    return board.addTask({
       text,
       priority,
       dueDate,
@@ -172,15 +177,22 @@ export function TeamPage({
     })
   }
 
-  function handleRename(event: FormEvent<HTMLFormElement>) {
+  async function handleRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = teamName.trim()
     if (!name || busy) return
-    void runAction(async () => {
+    setBusy(true)
+    setRenameError(null)
+    setActionError(null)
+    try {
       await onRename(team.id, name)
       setRenaming(false)
-      setRenameError(null)
-    })
+    } catch (error) {
+      // Keep the form open with the draft intact so the name is not lost.
+      setRenameError(describe(error))
+    } finally {
+      setBusy(false)
+    }
   }
 
   function handleDelete() {
@@ -330,12 +342,12 @@ export function TeamPage({
                     Team name
                   </label>
                   <input
+                    ref={renameRef}
                     id={`rename-${team.id}`}
                     type="text"
                     value={teamName}
                     onChange={(event) => setTeamName(event.target.value)}
                     maxLength={60}
-                    autoFocus
                     className="field w-40"
                   />
                   <button
@@ -356,7 +368,11 @@ export function TeamPage({
                   >
                     Cancel
                   </button>
-                  {renameError && <p className="w-full font-medium text-bad">{renameError}</p>}
+                  {renameError && (
+                    <p role="alert" className="w-full font-medium text-bad">
+                      {renameError}
+                    </p>
+                  )}
                 </form>
               ) : (
                 <button
@@ -454,6 +470,11 @@ export function TeamPage({
             </label>
           </div>
 
+          <p className="border-b border-line px-4 py-2 text-[11px] leading-relaxed text-faint sm:px-5">
+            Everyone can tick tasks and update progress. Only the assignee and the host can rename
+            or delete them.
+          </p>
+
           <Toolbar
             filter={filter}
             onFilterChange={setFilter}
@@ -469,6 +490,10 @@ export function TeamPage({
             filter={filter}
             query={query}
             hasAnyTask={board.tasks.length > 0}
+            issueFor={(task: Task) => board.issues[task.id] ?? null}
+            emptyReason={
+              assigneeFilter !== 'all' && visibleTasks.length === 0 ? 'assignee' : undefined
+            }
             onToggle={(id) => {
               const task = board.tasks.find((entry) => entry.id === id)
               if (task) handleToggle(task)
@@ -487,10 +512,19 @@ export function TeamPage({
         </main>
       )}
 
-      <p className="mt-4 text-center text-xs text-faint">
-        Shared with {team.members.length} {team.members.length === 1 ? 'person' : 'people'} ·
-        updates automatically
-      </p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-faint">
+        <span>
+          Shared with {team.members.length} {team.members.length === 1 ? 'person' : 'people'} ·{' '}
+          {board.lastSyncedAt ? `Last synced ${formatDateTime(board.lastSyncedAt)}` : 'Not synced yet'}
+        </span>
+        <button
+          type="button"
+          onClick={() => void board.refresh()}
+          className="font-semibold text-accent underline-offset-2 hover:underline"
+        >
+          Refresh
+        </button>
+      </div>
     </>
   )
 }

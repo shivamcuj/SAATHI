@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Theme, WorkspaceView } from '../types'
 import type { ApiUser } from '../lib/api'
 import { flushAll } from '../lib/flush'
@@ -21,32 +21,66 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
   const [view, setView] = useState<WorkspaceView>({ kind: 'personal' })
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+  const [flushFailure, setFlushFailure] = useState<number | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const pendingAction = useRef<(() => void | Promise<void>) | null>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const restoreFocusRef = useRef<HTMLElement | null>(null)
 
   const activeTeam =
     view.kind === 'team' ? teamState.teams.find((team) => team.id === view.teamId) ?? null : null
 
   // A team can disappear while we are looking at it (deleted or left elsewhere).
+  // A load failure keeps the team view so the main area can offer a retry.
   useEffect(() => {
-    if (view.kind === 'team' && !teamState.loading && !activeTeam) {
+    if (view.kind === 'team' && !teamState.loading && !teamState.error && !activeTeam) {
       setView({ kind: 'personal' })
     }
-  }, [view, teamState.loading, activeTeam])
+  }, [view, teamState.loading, teamState.error, activeTeam])
+
+  /** Never navigate or sign out if a debounced save is still failing. */
+  async function runWithFlush(action: () => void | Promise<void>): Promise<boolean> {
+    const outcomes = await flushAll()
+    const failed = outcomes.filter((outcome) => !outcome.ok).length
+    if (failed > 0) {
+      pendingAction.current = action
+      setFlushFailure(failed)
+      setActionError(null)
+      setDrawerOpen(false)
+      return false
+    }
+
+    setFlushFailure(null)
+    pendingAction.current = null
+    try {
+      await action()
+      return true
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not complete that action')
+      return false
+    }
+  }
 
   async function switchView(next: WorkspaceView) {
-    // Wait for debounced personal/team edits before unmounting their board.
-    await flushAll()
-    setView(next)
-    setDrawerOpen(false)
+    await runWithFlush(() => {
+      setView(next)
+      setDrawerOpen(false)
+    })
   }
 
   async function handleSignOut() {
     setSigningOut(true)
     try {
-      await flushAll()
-      await onSignOut()
+      await runWithFlush(() => onSignOut())
     } finally {
       setSigningOut(false)
     }
+  }
+
+  async function retryFlush() {
+    const action = pendingAction.current
+    if (action) await runWithFlush(action)
   }
 
   async function handleCreateTeam(name: string) {
@@ -60,8 +94,58 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
     )
   }
 
+  useEffect(() => {
+    if (!drawerOpen) return
+
+    restoreFocusRef.current =
+      document.querySelector<HTMLElement>('button[aria-label="Open navigation"]') ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+    closeRef.current?.focus()
+
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setDrawerOpen(false)
+        return
+      }
+      if (event.key !== 'Tab' || !drawerRef.current) return
+
+      const focusables = drawerRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      if (focusables.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (!drawerRef.current.contains(document.activeElement)) {
+        event.preventDefault()
+        first.focus()
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      document.body.style.overflow = previousOverflow
+      const target = restoreFocusRef.current
+      if (target?.isConnected) target.focus()
+    }
+  }, [drawerOpen])
+
   const sidebar = (
     <Sidebar
+      idPrefix="desktop"
       teams={teamState.teams}
       loading={teamState.loading}
       error={teamState.error}
@@ -81,6 +165,41 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
 
         <div className="min-w-0 flex-1 px-4 pb-16 pt-7 sm:px-2 sm:pt-9 lg:px-0">
           <div className="mx-auto w-full max-w-[740px]">
+            {flushFailure !== null && (
+              <div
+                role="alert"
+                className="mb-5 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad"
+              >
+                <p>
+                  Could not save {flushFailure} unsaved change{flushFailure === 1 ? '' : 's'}. Your
+                  board is still open — retry before leaving it.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void retryFlush()}
+                  className="mt-2 rounded-lg font-semibold underline underline-offset-2"
+                >
+                  Retry saving
+                </button>
+              </div>
+            )}
+
+            {actionError && (
+              <div
+                role="alert"
+                className="mb-5 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad"
+              >
+                <p>{actionError}</p>
+                <button
+                  type="button"
+                  onClick={() => setActionError(null)}
+                  className="mt-2 font-semibold underline underline-offset-2"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             <Header
               title={activeTeam ? activeTeam.name : 'My tasks'}
               subtitle={
@@ -97,7 +216,19 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               isTeam={Boolean(activeTeam)}
             />
 
-            {view.kind === 'team' && !activeTeam ? (
+            {view.kind === 'team' && teamState.error ? (
+              <main className="panel px-6 py-16 text-center">
+                <h2 className="text-lg font-semibold">Could not load your teams</h2>
+                <p className="mt-1 text-sm text-soft">{teamState.error}</p>
+                <button
+                  type="button"
+                  onClick={() => void teamState.refresh()}
+                  className="btn btn-primary mt-4"
+                >
+                  Try again
+                </button>
+              </main>
+            ) : view.kind === 'team' && !activeTeam ? (
               <main className="panel px-6 py-16 text-center text-sm text-soft">
                 Loading team…
               </main>
@@ -117,7 +248,9 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
                 />
               </div>
             ) : (
-              <TasksPage />
+              <TasksPage
+                onOpenTeam={(teamId) => void switchView({ kind: 'team', teamId })}
+              />
             )}
           </div>
         </div>
@@ -127,21 +260,32 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
         <div className="fixed inset-0 z-40 lg:hidden">
           <button
             type="button"
-            aria-label="Close navigation"
+            aria-label="Close navigation overlay"
             onClick={() => setDrawerOpen(false)}
             className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
           />
-          <aside className="panel absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto rounded-l-none shadow-pop">
+          <aside
+            ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="drawer-title"
+            className="panel absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto rounded-l-none shadow-pop"
+          >
+            <h2 id="drawer-title" className="sr-only">
+              Navigation menu
+            </h2>
             <button
+              ref={closeRef}
               type="button"
               onClick={() => setDrawerOpen(false)}
-              aria-label="Close navigation"
-              title="Close navigation"
+              aria-label="Close navigation drawer"
+              title="Close navigation drawer"
               className="icon-btn absolute right-3 top-3 z-10"
             >
               ✕
             </button>
             <Sidebar
+              idPrefix="drawer"
               teams={teamState.teams}
               loading={teamState.loading}
               error={teamState.error}

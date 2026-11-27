@@ -18,7 +18,9 @@
   --hover: #eff0f7;
   --ink: #1c2030;
   --soft: #5b6276;
-  --faint: #9298ab;
+  --faint: #6b7280;
+  /* Decorative-only glyphs stay lighter than body copy. */
+  --faint-decor: #9298ab;
   --line: #e7e9f2;
   --line-strong: #d5d9e8;
 
@@ -52,7 +54,8 @@
   --hover: #242a3b;
   --ink: #eef0f8;
   --soft: #a5abc0;
-  --faint: #737b93;
+  --faint: #9aa3ba;
+  --faint-decor: #737b93;
   --line: #282e40;
   --line-strong: #3a4259;
 
@@ -84,6 +87,7 @@
   --color-ink: var(--ink);
   --color-soft: var(--soft);
   --color-faint: var(--faint);
+  --color-faint-decor: var(--faint-decor);
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
@@ -145,7 +149,7 @@
   }
 
   .eyebrow {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.15em;
     text-transform: uppercase;
@@ -245,7 +249,7 @@
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    color: var(--faint);
+    color: var(--faint-decor);
     outline: none;
     transition: background 160ms ease, color 160ms ease, transform 160ms ease;
   }
@@ -267,7 +271,7 @@
     border-radius: 999px;
     border: 1px solid transparent;
     padding: 0.125rem 0.5rem;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1.15rem;
     background: var(--sunken);

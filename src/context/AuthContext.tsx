@@ -1,6 +1,15 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ReactNode } from 'react'
 import {
+  ApiError,
   getMe,
   login as apiLogin,
   logout as apiLogout,
@@ -10,10 +19,15 @@ import {
   type ApiUser,
 } from '../lib/api'
 
+type AuthStatus = 'loading' | 'ready' | 'error'
+
 interface AuthContextValue {
   user: ApiUser | null
-  /** `loading` until the session cookie has been checked once. */
-  status: 'loading' | 'ready'
+  /** `error` means the session check could not reach the server. */
+  status: AuthStatus
+  /** True after a data request was rejected with a 401. */
+  sessionExpired: boolean
+  retry: () => Promise<void>
   login: (email: string, password: string) => Promise<void>
   register: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
@@ -25,44 +39,64 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null)
-  const [status, setStatus] = useState<'loading' | 'ready'>('loading')
+  const [status, setStatus] = useState<AuthStatus>('loading')
+  const [sessionExpired, setSessionExpired] = useState(false)
+  const mounted = useRef(true)
+
+  const checkSession = useCallback(async () => {
+    setStatus('loading')
+    try {
+      const current = await getMe()
+      if (!mounted.current) return
+      setUser(current)
+      setSessionExpired(false)
+      setStatus('ready')
+    } catch {
+      // A network failure is not a sign-out; let the UI offer a retry.
+      if (mounted.current) setStatus('error')
+    }
+  }, [])
 
   useEffect(() => {
-    let active = true
-
-    getMe()
-      .then((current) => {
-        if (active) setUser(current)
-      })
-      .catch(() => {
-        // A network blip should not strand the app on a spinner; treat it as
-        // signed out and let the sign-in form surface any real error.
-        if (active) setUser(null)
-      })
-      .finally(() => {
-        if (active) setStatus('ready')
-      })
-
+    mounted.current = true
+    void checkSession()
     return () => {
-      active = false
+      mounted.current = false
     }
+  }, [checkSession])
+
+  useEffect(() => {
+    function handleExpiry() {
+      setUser(null)
+      setSessionExpired(true)
+      setStatus('ready')
+    }
+    window.addEventListener('saathi:session-expired', handleExpiry)
+    return () => window.removeEventListener('saathi:session-expired', handleExpiry)
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
     setUser(await apiLogin(email, password))
+    setSessionExpired(false)
+    setStatus('ready')
   }, [])
 
   const register = useCallback(async (email: string, password: string) => {
     setUser(await apiRegister(email, password))
+    setSessionExpired(false)
+    setStatus('ready')
   }, [])
 
   const logout = useCallback(async () => {
     try {
       await apiLogout()
-    } finally {
-      // Even if the request failed, drop local auth state so the user is out.
-      setUser(null)
+    } catch (error) {
+      // Only a 401 means the session is already gone. Keep local auth on any
+      // other failure so the caller can show an error and try again.
+      if (!(error instanceof ApiError && error.status === 401)) throw error
     }
+    setUser(null)
+    setSessionExpired(false)
   }, [])
 
   const forgotPassword = useCallback(async (email: string) => {
@@ -74,8 +108,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, register, logout, forgotPassword, resetPassword }),
-    [user, status, login, register, logout, forgotPassword, resetPassword],
+    () => ({
+      user,
+      status,
+      sessionExpired,
+      retry: checkSession,
+      login,
+      register,
+      logout,
+      forgotPassword,
+      resetPassword,
+    }),
+    [
+      user,
+      status,
+      sessionExpired,
+      checkSession,
+      login,
+      register,
+      logout,
+      forgotPassword,
+      resetPassword,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

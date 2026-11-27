@@ -19,6 +19,7 @@ export function StatusBar({ total, done, onClearCompleted }: StatusBarProps) {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
+        aria-valuetext={`${done} of ${total} tasks complete`}
       >
         <div
           className="h-full rounded-full bg-gradient-to-r from-accent to-accent-2 transition-[width] duration-300"
@@ -38,7 +39,7 @@ export function StatusBar({ total, done, onClearCompleted }: StatusBarProps) {
           <button
             type="button"
             onClick={onClearCompleted}
-            className="rounded-lg px-1 py-0.5 font-medium text-faint underline-offset-2 transition hover:text-bad hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
+            className="rounded-lg px-1 py-0.5 font-medium text-soft underline-offset-2 transition hover:text-bad hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
           >
             Clear completed
           </button>

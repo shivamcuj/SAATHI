@@ -27,14 +27,32 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
 const PRIORITIES = new Set(['low', 'medium', 'high'])
+const TEAM_TASK_CREATE_KEYS = new Set([
+  'text',
+  'priority',
+  'dueDate',
+  'dueTime',
+  'notes',
+  'progress',
+  'assigneeId',
+  'dueAt',
+  'dueTimeZone',
+])
+const TEAM_TASK_PATCH_KEYS = new Set([...TEAM_TASK_CREATE_KEYS, 'done'])
 
-function httpError(status, message) {
+function httpError(status, message, details = {}) {
   const error = new Error(message)
   error.status = status
+  error.details = details
   return error
 }
 
+function responseWritable(res) {
+  return Boolean(res && !res.destroyed && !res.headersSent && !res.writableEnded)
+}
+
 function send(res, status, payload, headers = {}) {
+  if (!responseWritable(res)) return
   const body = JSON.stringify(payload)
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -43,6 +61,14 @@ function send(res, status, payload, headers = {}) {
     ...headers,
   })
   res.end(body)
+}
+
+/** Accepts only the ETag-style form `"<n>"`. */
+function parseIfMatch(value) {
+  const match = /^\s*"(\d+)"\s*$/.exec(typeof value === 'string' ? value : '')
+  if (!match) return null
+  const revision = Number(match[1])
+  return Number.isSafeInteger(revision) ? revision : null
 }
 
 function readCookie(header, name) {
@@ -100,52 +126,159 @@ function publicUser(user) {
   return { id: user.id, email: user.email, createdAt: user.createdAt }
 }
 
-/** Mirrors the client's parser so stored data can never drift out of shape. */
-function sanitizeTask(raw) {
-  if (!raw || typeof raw !== 'object' || typeof raw.text !== 'string') return null
-
-  const text = raw.text.trim().slice(0, MAX_TEXT)
-  if (!text) return null
-
-  const dueDate = typeof raw.dueDate === 'string' && DATE_RE.test(raw.dueDate) ? raw.dueDate : null
-
-  const progress =
-    typeof raw.progress === 'number' && Number.isFinite(raw.progress)
-      ? Math.min(100, Math.max(0, Math.round(raw.progress)))
-      : raw.done
-        ? 100
-        : 0
-
-  return {
-    id: typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 64) : randomUUID(),
-    text,
-    done: progress === 100,
-    priority: PRIORITIES.has(raw.priority) ? raw.priority : 'medium',
-    dueDate,
-    dueTime: dueDate && typeof raw.dueTime === 'string' && TIME_RE.test(raw.dueTime) ? raw.dueTime : null,
-    progress,
-    notes: typeof raw.notes === 'string' ? raw.notes.slice(0, MAX_NOTES) : '',
-    createdAt:
-      typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)
-        ? raw.createdAt
-        : Date.now(),
+function assertObjectBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw httpError(400, 'Request body must be an object')
   }
 }
 
-function coerceProgress(task, body) {
-  let progress =
-    typeof task.progress === 'number' ? task.progress : task.done ? 100 : 0
+function assertKnownKeys(body, allowed) {
+  const unknown = Object.keys(body).filter((key) => !allowed.has(key))
+  if (unknown.length > 0) throw httpError(400, `Unknown field(s): ${unknown.join(', ')}`)
+}
 
-  if (body.progress !== undefined) {
-    if (typeof body.progress !== 'number' || !Number.isFinite(body.progress)) {
-      throw httpError(400, 'Progress must be a number')
-    }
-    progress = Math.min(100, Math.max(0, Math.round(body.progress)))
-  } else if (body.done !== undefined) {
-    progress = body.done ? 100 : 0
+function validateText(value, label = 'Task text') {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw httpError(422, `${label} must be a non-empty string`)
+  }
+  const text = value.trim()
+  if (text.length > MAX_TEXT) throw httpError(422, `${label} must be ${MAX_TEXT} characters or fewer`)
+  return text
+}
+
+function validateNotes(value, label = 'Notes') {
+  if (typeof value !== 'string') throw httpError(422, `${label} must be a string`)
+  if (value.length > MAX_NOTES) throw httpError(422, `${label} must be ${MAX_NOTES} characters or fewer`)
+  return value
+}
+
+function validatePriority(value, label = 'Priority') {
+  if (!PRIORITIES.has(value)) throw httpError(422, `${label} must be low, medium, or high`)
+  return value
+}
+
+function isRealCalendarDate(value) {
+  if (typeof value !== 'string' || !DATE_RE.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(0)
+  // setUTCFullYear normalizes overflow, so the round-trip rejects 2026-02-31.
+  date.setUTCFullYear(year, month - 1, day)
+  date.setUTCHours(0, 0, 0, 0)
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  )
+}
+
+function validateDueDate(value, label = 'Deadline') {
+  if (value === null) return null
+  if (!isRealCalendarDate(value)) {
+    throw httpError(422, `${label} must be a real date in YYYY-MM-DD form`)
+  }
+  return value
+}
+
+function validateDueTime(value, dueDate, label = 'Deadline time') {
+  if (!dueDate) {
+    if (value !== null) throw httpError(422, `${label} must be null when there is no deadline date`)
+    return null
+  }
+  if (value === null) return null
+  if (typeof value !== 'string' || !TIME_RE.test(value)) {
+    throw httpError(422, `${label} must be in HH:MM form`)
+  }
+  return value
+}
+
+function validateProgress(value, label = 'Progress') {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
+    throw httpError(422, `${label} must be a number between 0 and 100`)
+  }
+  return value
+}
+
+function validateDone(value, label = 'Done') {
+  if (typeof value !== 'boolean') throw httpError(422, `${label} must be a boolean`)
+  return value
+}
+
+function validateCreatedAt(value, label = 'Created at') {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw httpError(422, `${label} must be a finite number`)
+  }
+  return value
+}
+
+function validateId(value, label = 'Id') {
+  if (value === undefined) return randomUUID()
+  if (typeof value !== 'string' || !value.trim() || value.length > 64) {
+    throw httpError(422, `${label} must be a non-empty string of at most 64 characters`)
+  }
+  return value
+}
+
+function isIsoUtc(value) {
+  if (typeof value !== 'string') return false
+  try {
+    return new Date(value).toISOString() === value
+  } catch {
+    return false
+  }
+}
+
+function validateDueAt(value, dueDate, dueTime, label = 'Task') {
+  // The client serializes absent optional metadata as null, so null means the
+  // same thing as an omitted field.
+  if (value === undefined || value === null) return undefined
+  if (!dueDate || !dueTime) throw httpError(422, `${label} dueAt requires a deadline date and time`)
+  if (!isIsoUtc(value)) throw httpError(422, `${label} dueAt must be an ISO date-time string`)
+  return value
+}
+
+function validateDueTimeZone(value, dueDate, dueTime, label = 'Task') {
+  if (value === undefined || value === null) return undefined
+  if (!dueDate || !dueTime) {
+    throw httpError(422, `${label} dueTimeZone requires a deadline date and time`)
+  }
+  if (typeof value !== 'string' || value.length > 64) {
+    throw httpError(422, `${label} dueTimeZone must be a string of at most 64 characters`)
+  }
+  return value
+}
+
+/** Strictly validates a personal task and returns its canonical stored shape. */
+function validatePersonalTask(raw, index) {
+  const label = `Task ${index + 1}`
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw httpError(422, `${label} must be an object`)
   }
 
-  return progress
+  const text = validateText(raw.text, `${label} text`)
+  const notes = validateNotes(raw.notes, `${label} notes`)
+  const priority = validatePriority(raw.priority, `${label} priority`)
+  const dueDate = validateDueDate(raw.dueDate, `${label} deadline`)
+  const dueTime = validateDueTime(raw.dueTime, dueDate, `${label} deadline time`)
+  const progress = validateProgress(raw.progress, `${label} progress`)
+  const createdAt = validateCreatedAt(raw.createdAt, `${label} createdAt`)
+  const id = validateId(raw.id, `${label} id`)
+
+  const task = {
+    id,
+    text,
+    done: progress === 100,
+    priority,
+    dueDate,
+    dueTime,
+    progress,
+    notes,
+    createdAt,
+  }
+  const dueAt = validateDueAt(raw.dueAt, dueDate, dueTime, label)
+  if (dueAt !== undefined) task.dueAt = dueAt
+  const dueTimeZone = validateDueTimeZone(raw.dueTimeZone, dueDate, dueTime, label)
+  if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
+  return task
 }
 
 /**
@@ -164,6 +297,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     db.sessions = sessions
     db.resets = resets
     return changed
+  }
+
+  function bumpTeamRevision(teamId) {
+    const current = db.revisions.teamTasks[teamId] ?? 0
+    db.revisions.teamTasks[teamId] = current + 1
   }
 
   function userFromRequest(req) {
@@ -346,43 +484,36 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     const host = team.ownerId === user.id
     const next = { ...task }
 
-    if (body.text !== undefined) {
-      if (typeof body.text !== 'string' || !body.text.trim()) {
-        throw httpError(400, 'Task text cannot be empty')
-      }
-      next.text = body.text.trim().slice(0, MAX_TEXT)
-    }
+    if (body.text !== undefined) next.text = validateText(body.text)
+    if (body.priority !== undefined) next.priority = validatePriority(body.priority)
+    if (body.notes !== undefined) next.notes = validateNotes(body.notes)
 
-    if (body.priority !== undefined) {
-      if (!PRIORITIES.has(body.priority)) throw httpError(400, 'Invalid priority')
-      next.priority = body.priority
-    }
-
-    if (body.dueDate !== undefined) {
-      if (body.dueDate !== null && !(typeof body.dueDate === 'string' && DATE_RE.test(body.dueDate))) {
-        throw httpError(400, 'Invalid deadline')
-      }
-      next.dueDate = body.dueDate
-      if (body.dueDate === null) next.dueTime = null
-    }
-
+    const clearingDueDate = body.dueDate === null
+    const nextDueDate =
+      body.dueDate !== undefined ? validateDueDate(body.dueDate) : (task.dueDate ?? null)
+    let nextDueTime
     if (body.dueTime !== undefined) {
-      if (body.dueTime !== null && !(typeof body.dueTime === 'string' && TIME_RE.test(body.dueTime))) {
-        throw httpError(400, 'Invalid deadline time')
-      }
-      // A time only makes sense alongside a date.
-      next.dueTime = next.dueDate ? body.dueTime : null
+      nextDueTime = validateDueTime(body.dueTime, nextDueDate)
+    } else if (clearingDueDate || !nextDueDate) {
+      nextDueTime = null
+    } else {
+      nextDueTime = task.dueTime ?? null
     }
+    next.dueDate = nextDueDate
+    next.dueTime = nextDueTime
 
-    if (body.notes !== undefined) {
-      if (typeof body.notes !== 'string') throw httpError(400, 'Notes must be text')
-      next.notes = body.notes.slice(0, MAX_NOTES)
+    let progress =
+      typeof task.progress === 'number' && Number.isFinite(task.progress)
+        ? task.progress
+        : task.done
+          ? 100
+          : 0
+    if (body.done !== undefined && body.progress === undefined) {
+      progress = validateDone(body.done) ? 100 : 0
     }
-
-    const progress = coerceProgress(task, body)
+    if (body.progress !== undefined) progress = validateProgress(body.progress)
     next.progress = progress
     next.done = progress === 100
-    next.updatedAt = Date.now()
 
     if (body.assigneeId !== undefined) {
       if (!host) throw httpError(403, 'Only the team host can reassign tasks')
@@ -392,6 +523,18 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
       next.assigneeId = body.assigneeId
     }
 
+    const dueAt = validateDueAt(body.dueAt, nextDueDate, nextDueTime)
+    if (dueAt !== undefined) next.dueAt = dueAt
+    const dueTimeZone = validateDueTimeZone(body.dueTimeZone, nextDueDate, nextDueTime)
+    if (dueTimeZone !== undefined) next.dueTimeZone = dueTimeZone
+    if (!nextDueDate || !nextDueTime) {
+      delete next.dueAt
+      delete next.dueTimeZone
+    }
+
+    const version = Number.isFinite(task.version) ? Math.max(1, task.version) : 1
+    next.version = version + 1
+    next.updatedAt = Date.now()
     return next
   }
 
@@ -567,13 +710,41 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           return true
         }
 
+        case 'GET /api/me/assigned-tasks': {
+          const user = userFromRequest(req)
+          if (!user) {
+            send(res, 401, { error: 'Not signed in' })
+            return true
+          }
+
+          const assigned = []
+          for (const team of db.teams) {
+            if (!membershipFor(team.id, user.id)) continue
+            for (const task of db.teamTasks[team.id] ?? []) {
+              if (task.assigneeId !== user.id) continue
+              assigned.push({ ...task, teamId: team.id, teamName: team.name })
+            }
+          }
+
+          assigned.sort((a, b) => {
+            if (a.done !== b.done) return a.done ? 1 : -1
+            const aKey = a.dueDate ?? '9999-99-99'
+            const bKey = b.dueDate ?? '9999-99-99'
+            return aKey.localeCompare(bKey) || a.createdAt - b.createdAt
+          })
+
+          send(res, 200, { tasks: assigned })
+          return true
+        }
+
         case 'GET /api/tasks': {
           const user = userFromRequest(req)
           if (!user) {
             send(res, 401, { error: 'Not signed in' })
             return true
           }
-          send(res, 200, { tasks: db.tasks[user.id] ?? [] })
+          const revision = db.revisions.personal[user.id] ?? 0
+          send(res, 200, { tasks: db.tasks[user.id] ?? [], revision })
           return true
         }
 
@@ -594,11 +765,24 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             return true
           }
 
-          const tasks = body.tasks.map(sanitizeTask).filter(Boolean)
+          const currentRevision = db.revisions.personal[user.id] ?? 0
+          const expectedRevision = parseIfMatch(req.headers['if-match'])
+          if (expectedRevision === null) {
+            throw httpError(428, 'A current revision is required')
+          } else if (expectedRevision !== currentRevision) {
+            throw httpError(409, 'Tasks changed elsewhere', {
+              tasks: db.tasks[user.id] ?? [],
+              revision: currentRevision,
+            })
+          }
+
+          const tasks = body.tasks.map(validatePersonalTask)
           db.tasks[user.id] = tasks
+          const revision = currentRevision + 1
+          db.revisions.personal[user.id] = revision
           store.save()
 
-          send(res, 200, { tasks })
+          send(res, 200, { tasks, revision }, { ETag: `"${revision}"` })
           return true
         }
       }
@@ -799,41 +983,60 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
 
         if (req.method === 'POST') {
           const body = await readJsonBody(req)
+          assertObjectBody(body)
+          assertKnownKeys(body, TEAM_TASK_CREATE_KEYS)
           const host = team.ownerId === user.id
 
           let assigneeId = user.id
-          if (body.assigneeId !== undefined && body.assigneeId !== user.id) {
-            if (!host) throw httpError(403, 'Only the team host can assign tasks to other people')
-            if (typeof body.assigneeId !== 'string' || !memberIds(team.id).has(body.assigneeId)) {
-              throw httpError(400, 'That person is not on this team')
+          if (body.assigneeId !== undefined) {
+            if (typeof body.assigneeId !== 'string' || !body.assigneeId) {
+              throw httpError(422, 'Assignee must be a non-empty string')
+            }
+            if (body.assigneeId !== user.id) {
+              if (!host) throw httpError(403, 'Only the team host can assign tasks to other people')
+              if (!memberIds(team.id).has(body.assigneeId)) {
+                throw httpError(400, 'That person is not on this team')
+              }
             }
             assigneeId = body.assigneeId
           }
 
-          const base = sanitizeTask({
-            text: body.text,
-            priority: body.priority,
-            dueDate: body.dueDate,
-            dueTime: body.dueTime,
-            progress: body.progress ?? 0,
-            notes: body.notes,
-          })
-          if (!base) throw httpError(400, 'Task text is required')
+          const text = validateText(body.text)
+          const priority = body.priority === undefined ? 'medium' : validatePriority(body.priority)
+          const dueDate = body.dueDate === undefined ? null : validateDueDate(body.dueDate)
+          const dueTime = body.dueTime === undefined ? null : validateDueTime(body.dueTime, dueDate)
+          const notes = body.notes === undefined ? '' : validateNotes(body.notes)
+          const progress = body.progress === undefined ? 0 : validateProgress(body.progress)
 
           const tasks = db.teamTasks[team.id] ?? []
           if (tasks.length >= MAX_TASKS) {
             throw httpError(400, `A team can have at most ${MAX_TASKS} tasks`)
           }
 
+          const now = Date.now()
           const task = {
-            ...base,
             id: randomUUID(),
+            text,
+            done: progress === 100,
+            priority,
+            dueDate,
+            dueTime,
+            progress,
+            notes,
+            createdAt: now,
+            version: 1,
             createdBy: user.id,
             assigneeId,
-            updatedAt: Date.now(),
+            updatedAt: now,
           }
+          const dueAt = validateDueAt(body.dueAt, dueDate, dueTime)
+          if (dueAt !== undefined) task.dueAt = dueAt
+          const dueTimeZone = validateDueTimeZone(body.dueTimeZone, dueDate, dueTime)
+          if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
+
           tasks.push(task)
           db.teamTasks[team.id] = tasks
+          bumpTeamRevision(team.id)
           store.save()
 
           send(res, 201, { task })
@@ -852,8 +1055,18 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         const tasks = db.teamTasks[team.id] ?? []
         const task = taskForTeam(team.id, match[2])
 
+        if (req.method === 'PATCH' || req.method === 'DELETE') {
+          const expectedVersion = parseIfMatch(req.headers['if-match'])
+          if (expectedVersion === null) throw httpError(428, 'A current version is required')
+          if (expectedVersion !== task.version) {
+            throw httpError(409, 'This task changed elsewhere', { task })
+          }
+        }
+
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req)
+          assertObjectBody(body)
+          assertKnownKeys(body, TEAM_TASK_PATCH_KEYS)
           if (!canEditTask(team, task, user.id) && !isProgressPatch(body)) {
             throw httpError(403, 'Only the assignee or the team host can change task details')
           }
@@ -861,8 +1074,9 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           const index = tasks.findIndex((entry) => entry.id === task.id)
           tasks[index] = next
           db.teamTasks[team.id] = tasks
+          bumpTeamRevision(team.id)
           store.save()
-          send(res, 200, { task: next })
+          send(res, 200, { task: next }, { ETag: `"${next.version}"` })
           return true
         }
 
@@ -871,6 +1085,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             throw httpError(403, 'Only the assignee or the team host can delete this task')
           }
           db.teamTasks[team.id] = tasks.filter((entry) => entry.id !== task.id)
+          bumpTeamRevision(team.id)
           store.save()
           send(res, 200, { ok: true })
           return true
@@ -883,12 +1098,14 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
       }
       return false
     } catch (error) {
+      // The client may have disconnected while an async handler was running.
+      const canRespond = responseWritable(res)
       if (error && typeof error.status === 'number') {
-        send(res, error.status, { error: error.message })
+        if (canRespond) send(res, error.status, { ...(error.details ?? {}), error: error.message })
         return true
       }
       console.error('[api] unexpected error', error)
-      send(res, 500, { error: 'Something went wrong on the server' })
+      if (canRespond) send(res, 500, { error: 'Something went wrong on the server' })
       return true
     }
   }

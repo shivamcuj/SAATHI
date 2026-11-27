@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Task } from '../types'
-import { getTasks, saveTasks, saveTasksOnUnload } from '../lib/api'
-import { registerFlusher } from '../lib/flush'
+import { ApiError, getTasks, parseRevision, parseTaskList, saveTasks } from '../lib/api'
+import { registerFlusher, type FlushOutcome } from '../lib/flush'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+
+/** Server state to choose between when a conditional save lost the race. */
+export interface TaskConflict {
+  tasks: Task[]
+  revision: number
+}
 
 const DEBOUNCE_MS = 350
 
@@ -11,10 +17,19 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : 'Unexpected error'
 }
 
+function conflictFrom(error: unknown): TaskConflict | null {
+  if (!(error instanceof ApiError)) return null
+  const data = error.data
+  if (!data || typeof data !== 'object') return null
+  const record = data as Record<string, unknown>
+  return { tasks: parseTaskList(record.tasks), revision: parseRevision(record.revision) }
+}
+
 /**
  * Loads the signed-in user's tasks from the server and writes changes back on
  * a short debounce, so dragging the progress slider does not send a request per
- * pixel. The last successfully saved JSON is remembered to avoid redundant PUTs.
+ * pixel. Saves are conditional on a revision; a mismatch surfaces a conflict
+ * instead of silently overwriting another tab.
  */
 export function useTaskStore() {
   const [tasks, setTasks] = useState<Task[]>([])
@@ -22,30 +37,52 @@ export function useTaskStore() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<TaskConflict | null>(null)
 
   const lastSaved = useRef<string | null>(null)
-  const requestCounter = useRef(0)
+  const revision = useRef(0)
+  const generation = useRef(0)
   const timer = useRef<number | null>(null)
   const latestTasks = useRef<Task[]>(tasks)
+  const saving = useRef(false)
+  const saveChain = useRef<Promise<FlushOutcome>>(Promise.resolve({ ok: true }))
+  const channel = useRef<BroadcastChannel | null>(null)
+  /** Conflict the user already chose to keep their changes over. */
+  const dismissedRevision = useRef<number | null>(null)
 
   useLayoutEffect(() => {
     latestTasks.current = tasks
   }, [tasks])
 
+  const publishRevision = useCallback((value: number) => {
+    channel.current?.postMessage({ type: 'revision', revision: value })
+  }, [])
+
   const load = useCallback(async () => {
+    const token = ++generation.current
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
     setLoading(true)
     setLoadError(null)
+    setConflict(null)
+    dismissedRevision.current = null
     try {
       const stored = await getTasks()
-      lastSaved.current = JSON.stringify(stored)
-      latestTasks.current = stored
-      setTasks(stored)
+      if (token !== generation.current) return
+      revision.current = stored.revision
+      const serialized = JSON.stringify(stored.tasks)
+      lastSaved.current = serialized
+      latestTasks.current = stored.tasks
+      setTasks(stored.tasks)
       setSaveState('idle')
       setSaveError(null)
     } catch (error) {
+      if (token !== generation.current) return
       setLoadError(describe(error))
     } finally {
-      setLoading(false)
+      if (token === generation.current) setLoading(false)
     }
   }, [])
 
@@ -53,22 +90,54 @@ export function useTaskStore() {
     void load()
   }, [load])
 
-  const persist = useCallback(async (snapshot: Task[]) => {
-    const serialized = JSON.stringify(snapshot)
-    const requestId = ++requestCounter.current
-    setSaveState('saving')
-    try {
-      await saveTasks(snapshot)
-      if (requestId !== requestCounter.current) return
-      lastSaved.current = serialized
-      setSaveState('saved')
-      setSaveError(null)
-    } catch (error) {
-      if (requestId !== requestCounter.current) return
-      setSaveState('error')
-      setSaveError(describe(error))
-    }
-  }, [])
+  /** Serialized so two debounced saves can never race on the same revision. */
+  const persist = useCallback(
+    (snapshot: Task[]): Promise<FlushOutcome> => {
+      const token = generation.current
+      const run = async (): Promise<FlushOutcome> => {
+        if (token !== generation.current) return { ok: true }
+        if (JSON.stringify(snapshot) === lastSaved.current) {
+          setSaveState('saved')
+          setSaveError(null)
+          return { ok: true }
+        }
+
+        saving.current = true
+        setSaveState('saving')
+        try {
+          const next = await saveTasks(snapshot, revision.current)
+          if (token !== generation.current) return { ok: true }
+          revision.current = next
+          lastSaved.current = JSON.stringify(snapshot)
+          dismissedRevision.current = null
+          setSaveState('saved')
+          setSaveError(null)
+          publishRevision(next)
+          return { ok: true }
+        } catch (error) {
+          if (token !== generation.current) return { ok: true }
+          if (error instanceof ApiError && error.status === 409) {
+            const remote = conflictFrom(error)
+            if (remote) revision.current = remote.revision
+            dismissedRevision.current = null
+            setConflict(remote)
+          } else {
+            setConflict(null)
+          }
+          setSaveState('error')
+          setSaveError(describe(error))
+          return { ok: false, error }
+        } finally {
+          saving.current = false
+        }
+      }
+
+      const next = saveChain.current.then(run, run)
+      saveChain.current = next.catch(() => ({ ok: true }))
+      return next
+    },
+    [publishRevision],
+  )
 
   useEffect(() => {
     if (loading || loadError) return
@@ -77,7 +146,6 @@ export function useTaskStore() {
     if (JSON.stringify(snapshot) === lastSaved.current) return
 
     setSaveState('saving')
-
     timer.current = window.setTimeout(() => {
       timer.current = null
       void persist(snapshot)
@@ -92,30 +160,117 @@ export function useTaskStore() {
   }, [tasks, loading, loadError, persist])
 
   /** Writes any pending changes immediately, e.g. right before signing out. */
-  const flushSave = useCallback(async () => {
+  const flushSave = useCallback(async (): Promise<FlushOutcome> => {
+    if (loading || loadError) return { ok: true }
     if (timer.current !== null) {
       window.clearTimeout(timer.current)
       timer.current = null
     }
     const snapshot = latestTasks.current
-    if (JSON.stringify(snapshot) === lastSaved.current) return
-    await persist(snapshot)
-  }, [persist])
+    if (JSON.stringify(snapshot) === lastSaved.current) {
+      setSaveState('saved')
+      setSaveError(null)
+      return { ok: true }
+    }
+    return persist(snapshot)
+  }, [loading, loadError, persist])
+
+  const retrySave = useCallback(() => flushSave(), [flushSave])
 
   // Switching boards or signing out waits for this before unmounting.
   useEffect(() => registerFlusher(flushSave), [flushSave])
 
-  // A closing tab cannot wait for the debounce; send the last state with
-  // `keepalive` so the browser still delivers it during unload.
-  useEffect(() => {
-    function handlePageHide() {
-      const snapshot = latestTasks.current
-      if (JSON.stringify(snapshot) === lastSaved.current) return
-      saveTasksOnUnload(snapshot)
+  /** Background GET: adopt quietly when clean, surface a choice when dirty. */
+  const refreshFromServer = useCallback(async () => {
+    if (saving.current) return
+    const token = generation.current
+    try {
+      const remote = await getTasks()
+      if (token !== generation.current) return
+
+      const local = latestTasks.current
+      revision.current = remote.revision
+      if (JSON.stringify(local) === lastSaved.current) {
+        const serialized = JSON.stringify(remote.tasks)
+        lastSaved.current = serialized
+        latestTasks.current = remote.tasks
+        setTasks(remote.tasks)
+        setConflict(null)
+        dismissedRevision.current = null
+        setSaveState('saved')
+        setSaveError(null)
+      } else {
+        // Do not let a queued debounce overwrite the version we just saw.
+        generation.current += 1
+        if (timer.current !== null) {
+          window.clearTimeout(timer.current)
+          timer.current = null
+        }
+        if (dismissedRevision.current !== remote.revision) {
+          setConflict({ tasks: remote.tasks, revision: remote.revision })
+        }
+      }
+    } catch {
+      // A failed background refresh leaves the last known state in place.
     }
-    window.addEventListener('pagehide', handlePageHide)
-    return () => window.removeEventListener('pagehide', handlePageHide)
   }, [])
+
+  useEffect(() => {
+    if (loading) return
+    function maybeRefresh() {
+      if (document.visibilityState === 'visible') void refreshFromServer()
+    }
+    document.addEventListener('visibilitychange', maybeRefresh)
+    window.addEventListener('focus', maybeRefresh)
+    return () => {
+      document.removeEventListener('visibilitychange', maybeRefresh)
+      window.removeEventListener('focus', maybeRefresh)
+    }
+  }, [loading, refreshFromServer])
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const bc = new BroadcastChannel('saathi.tasks')
+    channel.current = bc
+    bc.onmessage = (event: MessageEvent<unknown>) => {
+      const message = event.data
+      if (
+        message &&
+        typeof message === 'object' &&
+        'type' in message &&
+        (message as { type?: unknown }).type === 'revision' &&
+        'revision' in message &&
+        typeof (message as { revision?: unknown }).revision === 'number'
+      ) {
+        void refreshFromServer()
+      }
+    }
+    return () => {
+      bc.close()
+      if (channel.current === bc) channel.current = null
+    }
+  }, [refreshFromServer])
+
+  const acceptRemote = useCallback(() => {
+    if (!conflict) return
+    generation.current += 1
+    revision.current = conflict.revision
+    const serialized = JSON.stringify(conflict.tasks)
+    lastSaved.current = serialized
+    latestTasks.current = conflict.tasks
+    setTasks(conflict.tasks)
+    setConflict(null)
+    dismissedRevision.current = null
+    setSaveState('idle')
+    setSaveError(null)
+  }, [conflict])
+
+  const dismissConflict = useCallback(() => {
+    // Keep the local edits visible, but never retry them on a timer or raise
+    // the same conflict again on the next focus refresh.
+    dismissedRevision.current = conflict?.revision ?? null
+    setConflict(null)
+  }, [conflict])
 
   return {
     tasks,
@@ -125,7 +280,10 @@ export function useTaskStore() {
     reload: load,
     saveState,
     saveError,
-    retrySave: flushSave,
+    conflict,
+    dismissConflict,
+    acceptRemote,
+    retrySave,
     flushSave,
   }
 }

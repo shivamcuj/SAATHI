@@ -1,4 +1,5 @@
 import type { Theme } from '../types'
+import { useNow } from '../context/NowContext'
 
 interface HeaderProps {
   title: string
@@ -12,12 +13,6 @@ interface HeaderProps {
   isTeam?: boolean
 }
 
-const today = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-}).format(new Date())
-
 export function Header({
   title,
   subtitle,
@@ -29,8 +24,14 @@ export function Header({
   signingOut = false,
   isTeam = false,
 }: HeaderProps) {
+  const now = useNow()
   const isDark = theme === 'dark'
   const label = isDark ? 'Switch to light mode' : 'Switch to dark mode'
+  const today = new Intl.DateTimeFormat(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(now)
 
   return (
     <header className="mb-6 flex items-start gap-3">
