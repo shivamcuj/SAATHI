@@ -365,6 +365,46 @@
     transform: rotate(45deg);
   }
 
+  /* Expanded task details: a calm, elevated workspace for tracking work. */
+  .details-panel {
+    animation: details-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .progress-dial {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 76px;
+    height: 76px;
+    flex: none;
+    border-radius: 999px;
+    background: conic-gradient(
+      from -90deg,
+      var(--accent) 0 calc(var(--pct) * 1%),
+      var(--line) calc(var(--pct) * 1%) 100%
+    );
+    box-shadow: inset 0 1px 2px rgba(24, 28, 52, 0.08);
+  }
+
+  .progress-dial::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: inherit;
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgba(24, 28, 52, 0.1);
+  }
+
+  .progress-dial-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.1;
+  }
+
   .progress-range {
     -webkit-appearance: none;
     appearance: none;
@@ -436,6 +476,17 @@
   from {
     opacity: 0;
     transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes details-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
   }
   to {
     opacity: 1;
