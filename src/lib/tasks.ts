@@ -15,6 +15,35 @@ export function newId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+/** Canonical deadline fields shared by task creation and deadline edits. */
+export interface DeadlineValue {
+  dueDate: string | null
+  dueTime: string | null
+  dueAt: string | null
+  dueTimeZone: string | null
+}
+
+/**
+ * Normalises a wall-clock deadline. A time without a date is meaningless, so
+ * it is dropped along with its instant and zone.
+ */
+export function normalizeDeadline(
+  dueDate: string | null | undefined,
+  dueTime: string | null | undefined,
+): DeadlineValue {
+  const date = dueDate && parseDateKey(dueDate) ? dueDate : null
+  const time = date ? parseTime(dueTime) : null
+  const zone = date ? viewerTimeZone() : null
+  const instant = date && time ? deadlineInstant(date, time, zone) : null
+
+  return {
+    dueDate: date,
+    dueTime: time,
+    dueAt: instant ?? null,
+    dueTimeZone: instant && zone ? zone : null,
+  }
+}
+
 /** Returns null when the text is blank, so callers can ignore empty submissions. */
 export function createTask(
   text: string,
@@ -25,25 +54,27 @@ export function createTask(
   const trimmed = text.trim()
   if (!trimmed) return null
 
-  const date = dueDate && parseDateKey(dueDate) ? dueDate : null
-  const time = date ? parseTime(dueTime) : null
-  const zone = date ? viewerTimeZone() : null
-  const instant = date && time ? deadlineInstant(date, time, zone) : null
-
   return {
     id: newId(),
     text: trimmed.slice(0, MAX_TEXT_LENGTH),
     done: false,
     priority,
-    dueDate: date,
-    // A time is meaningless without a date, and so is its instant/zone.
-    dueTime: time,
-    dueAt: instant ?? null,
-    dueTimeZone: instant && zone ? zone : null,
+    ...normalizeDeadline(dueDate, dueTime),
     progress: 0,
     notes: '',
     createdAt: Date.now(),
   }
+}
+
+/** Changes a task's deadline while keeping its instant and zone in sync. */
+export function setTaskDeadline(
+  tasks: Task[],
+  id: string,
+  dueDate: string | null,
+  dueTime: string | null,
+): Task[] {
+  const deadline = normalizeDeadline(dueDate, dueTime)
+  return tasks.map((task) => (task.id === id ? { ...task, ...deadline } : task))
 }
 
 /** Only well-formed 24-hour `HH:MM` values survive; garbage becomes null. */

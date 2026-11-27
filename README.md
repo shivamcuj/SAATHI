@@ -105,7 +105,8 @@ email/password account.
 - **Dark mode** toggle that follows your OS on first visit and is remembered after
 - **Autosave** to the server on a short debounce, with conflict banners when another tab changes the
   same tasks and a retry button if a save fails
-- **Reliable deadlines** — timed deadlines store the exact instant and source timezone, so "Today"
+- **Reliable, editable deadlines** — set or change the date and optional time from the composer or
+  a task's Details panel. Timed deadlines store the exact instant and source timezone, so "Today"
   and "Tomorrow" stay correct even if you travel across time zones
 
 Tasks created before `progress`/`notes` existed are migrated automatically: completed ones become
@@ -149,9 +150,10 @@ src/
     ├── AssignedTasksPanel.tsx # cross-team assigned-task overview
     ├── Header.tsx           # title, email, menu, theme toggle, sign out
     ├── AddTaskForm.tsx      # text, priority, deadline, optional assignee
+    ├── DeadlineFields.tsx   # shared touch-friendly date/time inputs
     ├── Toolbar.tsx          # filter tabs, search, sort
     ├── TaskList.tsx         # list + empty states + team metadata
-    ├── TaskItem.tsx         # checkbox, badges, inline editing, details, reassign
+    ├── TaskItem.tsx         # checkbox, badges, inline editing, details, deadline, reassign
     ├── StatusBar.tsx        # remaining count + optional clear completed
     └── ErrorBoundary.tsx    # shows a recoverable message instead of a blank page
 ```

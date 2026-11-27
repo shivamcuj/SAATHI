@@ -12,6 +12,7 @@ interface TaskListProps {
   onEdit: (id: string, text: string) => void
   onProgress: (id: string, value: number) => void
   onNotes: (id: string, notes: string) => void
+  onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
   /** Team boards use these to show ownership and enforce permissions. */
   renderMeta?: (task: Task) => ReactNode
   isReadOnly?: (task: Task) => boolean
@@ -33,6 +34,7 @@ export function TaskList({
   onEdit,
   onProgress,
   onNotes,
+  onDeadline,
   renderMeta,
   isReadOnly,
   canTrackFor,
@@ -62,6 +64,7 @@ export function TaskList({
           onEdit={onEdit}
           onProgress={onProgress}
           onNotes={onNotes}
+          onDeadline={onDeadline}
           readOnly={isReadOnly?.(task)}
           canTrack={canTrackFor?.(task) ?? true}
           meta={renderMeta?.(task)}

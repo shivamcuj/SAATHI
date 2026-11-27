@@ -155,7 +155,13 @@ export function AssignedTasksPanel({
                           }
                         >
                           <span aria-hidden="true">◷</span>
-                          {formatDueDate(task.dueDate, task.dueTime, now)}
+                          {formatDueDate(
+                            task.dueDate,
+                            task.dueTime,
+                            now,
+                            task.dueAt,
+                            task.dueTimeZone,
+                          )}
                           {overdue && <span className="sr-only">(overdue)</span>}
                         </span>
                       )}

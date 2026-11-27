@@ -1,5 +1,5 @@
 import type { Priority, Task, Team, TeamTask } from '../types'
-import { parseTasks } from './tasks'
+import { normalizeDeadline, parseTasks } from './tasks'
 
 export interface ApiUser {
   id: string
@@ -301,6 +301,8 @@ export interface TeamTaskPatch {
   priority?: Priority
   dueDate?: string | null
   dueTime?: string | null
+  dueAt?: string | null
+  dueTimeZone?: string | null
   progress?: number
   notes?: string
   assigneeId?: string
@@ -314,9 +316,10 @@ export async function getTeamTasks(teamId: string): Promise<TeamTask[]> {
 }
 
 export async function createTeamTask(teamId: string, input: TeamTaskInput): Promise<TeamTask> {
+  const deadline = normalizeDeadline(input.dueDate, input.dueTime)
   const data = await request<{ task: unknown }>(
     `/api/teams/${encodeURIComponent(teamId)}/tasks`,
-    { method: 'POST', body: JSON.stringify(input) },
+    { method: 'POST', body: JSON.stringify({ ...input, ...deadline }) },
   )
   const [task] = parseTeamTasks([data.task])
   if (!task) throw new ApiError(500, 'The server returned an unexpected response')

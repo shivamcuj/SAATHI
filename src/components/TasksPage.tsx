@@ -9,6 +9,7 @@ import {
   createTask,
   deleteTask,
   filterTasks,
+  setTaskDeadline,
   setTaskNotes,
   setTaskProgress,
   sortTasks,
@@ -137,6 +138,9 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           onEdit={(id, text) => setTasks((current) => updateTaskText(current, id, text))}
           onProgress={(id, value) => setTasks((current) => setTaskProgress(current, id, value))}
           onNotes={(id, notes) => setTasks((current) => setTaskNotes(current, id, notes))}
+          onDeadline={(id, date, time) =>
+            setTasks((current) => setTaskDeadline(current, id, date, time))
+          }
         />
         <StatusBar
           total={tasks.length}

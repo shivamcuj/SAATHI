@@ -4,6 +4,7 @@ import type { Task, Priority, ReassignControl, TaskIssue } from '../types'
 import { formatDateTime, formatDueDate, formatFullDate, isDueToday, isOverdue } from '../lib/tasks'
 import { PRIORITY_META } from '../lib/priority'
 import { useNow } from '../context/NowContext'
+import { DeadlineFields } from './DeadlineFields'
 
 interface TaskItemProps {
   task: Task
@@ -12,6 +13,8 @@ interface TaskItemProps {
   onEdit: (id: string, text: string) => void
   onProgress: (id: string, value: number) => void
   onNotes: (id: string, notes: string) => void
+  /** Changes a deadline, including clearing it with empty strings. */
+  onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
   /** Text/delete controls are limited to the assignee and host. */
   readOnly?: boolean
   /** Completion and progress are open to every team member. Defaults to editable. */
@@ -50,6 +53,7 @@ export function TaskItem({
   onEdit,
   onProgress,
   onNotes,
+  onDeadline,
   readOnly = false,
   canTrack = true,
   meta,
@@ -59,6 +63,9 @@ export function TaskItem({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(task.text)
   const [expanded, setExpanded] = useState(false)
+  const [editingDeadline, setEditingDeadline] = useState(false)
+  const [draftDate, setDraftDate] = useState(task.dueDate ?? '')
+  const [draftTime, setDraftTime] = useState(task.dueTime ?? '')
 
   const now = useNow()
   const editRef = useRef<HTMLInputElement>(null)
@@ -70,6 +77,13 @@ export function TaskItem({
   useEffect(() => {
     if (editing) editRef.current?.focus()
   }, [editing])
+
+  // Keep the editor in step with refreshes unless the person is editing it.
+  useEffect(() => {
+    if (editingDeadline) return
+    setDraftDate(task.dueDate ?? '')
+    setDraftTime(task.dueTime ?? '')
+  }, [task.dueDate, task.dueTime, editingDeadline])
   const priorityKey: Priority = task.priority in PRIORITY_META ? task.priority : 'medium'
   const priority = PRIORITY_META[priorityKey]
 
@@ -110,6 +124,23 @@ export function TaskItem({
       setDraft(task.text)
       setEditing(false)
     }
+  }
+
+  function startDeadlineEdit() {
+    setDraftDate(task.dueDate ?? '')
+    setDraftTime(task.dueTime ?? '')
+    setEditingDeadline(true)
+  }
+
+  function cancelDeadlineEdit() {
+    setDraftDate(task.dueDate ?? '')
+    setDraftTime(task.dueTime ?? '')
+    setEditingDeadline(false)
+  }
+
+  function saveDeadline() {
+    onDeadline(task.id, draftDate || null, draftTime || null)
+    setEditingDeadline(false)
   }
 
   return (
@@ -431,17 +462,62 @@ export function TaskItem({
                   {priority.label}
                 </span>
               </Detail>
-              <Detail label="Deadline">
-                {task.dueDate ? (
-                  <>
-                    {formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}
-                    {overdue && <span className="text-bad"> · overdue</span>}
-                  </>
-                ) : (
-                  <span className="font-normal text-faint">None</span>
-                )}
+
+              <div className="col-span-2 bg-surface px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="eyebrow">Deadline</dt>
+                  {!readOnly && !editingDeadline && (
+                    <button
+                      type="button"
+                      onClick={startDeadlineEdit}
+                      className="btn btn-quiet px-2 py-1 text-[11px]"
+                    >
+                      {task.dueDate ? 'Change' : 'Add date'}
+                    </button>
+                  )}
+                </div>
+                <dd className="mt-1 font-semibold text-ink">
+                  {editingDeadline ? (
+                    <div className="mt-2">
+                      <DeadlineFields
+                        dueDate={draftDate}
+                        dueTime={draftTime}
+                        onChange={(date, time) => {
+                          setDraftDate(date)
+                          setDraftTime(time)
+                        }}
+                      />
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={saveDeadline}
+                          className="btn btn-primary px-3 py-1.5 text-xs"
+                        >
+                          Save deadline
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelDeadlineEdit}
+                          className="btn btn-quiet px-3 py-1.5 text-xs"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : task.dueDate ? (
+                    <>
+                      {formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}
+                      {overdue && <span className="text-bad"> · overdue</span>}
+                    </>
+                  ) : (
+                    <span className="font-normal text-faint">None</span>
+                  )}
+                </dd>
+              </div>
+
+              <Detail label="Added" wide>
+                {formatDateTime(task.createdAt)}
               </Detail>
-              <Detail label="Added">{formatDateTime(task.createdAt)}</Detail>
               {reassign && (
                 <Detail label="Assigned to" wide>
                   <select

@@ -12,7 +12,7 @@ import type {
 } from '../types'
 import { useTeamBoard } from '../hooks/useTeamBoard'
 import { canEditTeamTask, canTrackTeamTask, memberLabel } from '../lib/team'
-import { countTasks, filterTasks, formatDateTime, sortTasks } from '../lib/tasks'
+import { countTasks, filterTasks, formatDateTime, normalizeDeadline, sortTasks } from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
@@ -119,6 +119,16 @@ export function TeamPage({
       dueDate,
       dueTime,
       assigneeId: assigneeId ?? userId,
+    })
+  }
+
+  function handleDeadline(id: string, dueDate: string | null, dueTime: string | null) {
+    const deadline = normalizeDeadline(dueDate, dueTime)
+    board.updateTask(id, {
+      dueDate: deadline.dueDate,
+      dueTime: deadline.dueTime,
+      dueAt: deadline.dueAt,
+      dueTimeZone: deadline.dueTimeZone,
     })
   }
 
@@ -502,6 +512,7 @@ export function TeamPage({
             onEdit={(id, text) => board.updateTask(id, { text })}
             onProgress={(id, value) => board.updateTask(id, { progress: value })}
             onNotes={(id, notes) => board.updateTask(id, { notes })}
+            onDeadline={handleDeadline}
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}
             canTrackFor={canTrack}

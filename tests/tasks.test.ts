@@ -5,7 +5,9 @@ import {
   filterTasks,
   formatDueDate,
   isOverdue,
+  normalizeDeadline,
   parseDateKey,
+  setTaskDeadline,
   setTaskProgress,
   toggleTask,
 } from '../src/lib/tasks'
@@ -55,6 +57,45 @@ describe('deadline instants', () => {
     expect(created?.dueTime).toBeNull()
     expect(created?.dueAt).toBeNull()
     expect(created?.dueTimeZone).toBeNull()
+  })
+})
+
+describe('deadline edits', () => {
+  it('normalises a deadline and drops metadata when cleared', () => {
+    const timed = normalizeDeadline('2026-11-28', '09:30')
+    expect(timed.dueDate).toBe('2026-11-28')
+    expect(timed.dueTime).toBe('09:30')
+    expect(timed.dueAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(timed.dueTimeZone).toBeTruthy()
+
+    expect(normalizeDeadline('', '')).toEqual({
+      dueDate: null,
+      dueTime: null,
+      dueAt: null,
+      dueTimeZone: null,
+    })
+  })
+
+  it('updates and clears a task deadline without leaving stale metadata', () => {
+    const original = task({
+      dueDate: '2026-11-27',
+      dueTime: '09:00',
+      dueAt: '2026-11-27T09:00:00.000Z',
+      dueTimeZone: 'UTC',
+    })
+
+    const moved = setTaskDeadline([original], 't1', '2026-11-28', '10:30')[0]
+    expect(moved.dueDate).toBe('2026-11-28')
+    expect(moved.dueTime).toBe('10:30')
+    expect(moved.dueAt).not.toBe(original.dueAt)
+
+    const cleared = setTaskDeadline([original], 't1', null, null)[0]
+    expect(cleared).toMatchObject({
+      dueDate: null,
+      dueTime: null,
+      dueAt: null,
+      dueTimeZone: null,
+    })
   })
 })
 

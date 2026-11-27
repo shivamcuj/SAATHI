@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AssigneeOption, Priority } from '../types'
 import { PRIORITIES, PRIORITY_META } from '../lib/priority'
+import { DeadlineFields } from './DeadlineFields'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -138,46 +139,22 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           </label>
         )}
 
-        <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
-          <span aria-hidden="true" className="text-[11px]">
-            ◷
-          </span>
-          <span className="text-[11px] font-medium text-faint">Deadline</span>
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(event) => {
-              const value = event.target.value
-              setDueDate(value)
-              if (!value) setDueTime('')
-            }}
-            aria-label="Deadline date (optional)"
-            className="cursor-pointer bg-transparent text-xs font-medium text-ink outline-none dark:[color-scheme:dark]"
-          />
-          <input
-            type="time"
-            value={dueTime}
-            disabled={!dueDate}
-            onChange={(event) => setDueTime(event.target.value)}
-            aria-label="Deadline time (optional)"
-            title={dueDate ? 'Optional time' : 'Choose a deadline date first'}
-            className="w-[4.5rem] cursor-pointer bg-transparent text-xs font-medium text-ink outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:[color-scheme:dark]"
-          />
-        </label>
-
-        {(dueDate || dueTime) && (
-          <button
-            type="button"
-            onClick={() => {
-              setDueDate('')
-              setDueTime('')
-            }}
-            className="rounded-lg px-2 py-1 text-[11px] font-medium text-faint underline-offset-2 transition hover:text-bad hover:underline"
-          >
-            Clear
-          </button>
-        )}
       </div>
+
+      <fieldset className="mt-3 rounded-xl border border-line bg-surface/70 px-3 py-2.5">
+        <legend className="eyebrow px-1">
+          Deadline <span className="font-normal normal-case tracking-normal text-faint">· optional</span>
+        </legend>
+        <DeadlineFields
+          dueDate={dueDate}
+          dueTime={dueTime}
+          onChange={(date, time) => {
+            setDueDate(date)
+            setDueTime(time)
+            if (addError) setAddError(null)
+          }}
+        />
+      </fieldset>
     </form>
   )
 }
