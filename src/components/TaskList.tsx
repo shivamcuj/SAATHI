@@ -39,7 +39,7 @@ export function TaskList({
   }
 
   return (
-    <ul aria-label="Tasks" className="max-h-[58vh] overflow-y-auto">
+    <ul aria-label="Tasks" className="scroll-thin max-h-[58vh] overflow-y-auto">
       {tasks.map((task) => (
         <TaskItem
           key={task.id}
@@ -68,29 +68,32 @@ function EmptyState({
   query: string
   hasAnyTask: boolean
 }) {
-  let emoji = '🎉'
+  let glyph = '✦'
   let message = 'Nothing here yet. Add your first task above.'
 
   if (query.trim()) {
-    emoji = '🔍'
+    glyph = '⌕'
     message = `No tasks match “${query.trim()}”.`
   } else if (hasAnyTask && filter === 'pending') {
-    emoji = '✅'
+    glyph = '✓'
     message = 'Nothing pending — you are all caught up.'
   } else if (hasAnyTask && filter === 'overdue') {
-    emoji = '🎯'
+    glyph = '◎'
     message = 'No overdue tasks. Nice work.'
   } else if (hasAnyTask && filter === 'completed') {
-    emoji = '🗒️'
+    glyph = '✎'
     message = 'No completed tasks yet.'
   }
 
   return (
-    <div className="px-6 py-14 text-center">
-      <span aria-hidden="true" className="mb-2 block text-3xl">
-        {emoji}
+    <div className="flex flex-col items-center px-6 py-14 text-center">
+      <span
+        aria-hidden="true"
+        className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-xl font-semibold text-accent-ink"
+      >
+        {glyph}
       </span>
-      <p className="text-sm text-slate-500 dark:text-slate-400">{message}</p>
+      <p className="text-sm text-soft">{message}</p>
     </div>
   )
 }

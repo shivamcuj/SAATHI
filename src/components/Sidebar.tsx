@@ -15,10 +15,13 @@ interface SidebarProps {
 }
 
 const navBase =
-  'flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-500'
-const navActive = 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-200'
-const navIdle =
-  'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+  'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30'
+const navActive = 'bg-accent-soft text-accent-ink ring-1 ring-accent/20'
+const navIdle = 'text-soft hover:bg-hover hover:text-ink'
+
+function initial(email: string): string {
+  return email.trim().charAt(0).toUpperCase() || '?'
+}
 
 export function Sidebar({
   teams,
@@ -59,35 +62,39 @@ export function Sidebar({
   }
 
   return (
-    <div className="flex h-full flex-col gap-6 p-4">
-      <div className="flex items-center gap-2 px-2">
-        <span aria-hidden="true" className="text-xl">
-          ✅
+    <div className="flex h-full flex-col gap-7 p-5">
+      <div className="flex items-center gap-3 px-1">
+        <span aria-hidden="true" className="brand-mark">
+          ✓
         </span>
-        <span className="text-lg font-bold tracking-tight">To-Do</span>
+        <div className="min-w-0">
+          <p className="text-[15px] font-bold leading-tight tracking-tight">SAATHI</p>
+          <p className="eyebrow mt-0.5">To-Do, together</p>
+        </div>
       </div>
 
-      <nav aria-label="Workspaces" className="flex-1 space-y-6 overflow-y-auto">
+      <nav aria-label="Workspaces" className="scroll-thin flex-1 space-y-6 overflow-y-auto">
         <div>
-          <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-            Workspace
-          </p>
+          <p className="eyebrow mb-2 px-3">Workspace</p>
           <button
             type="button"
             onClick={() => select({ kind: 'personal' })}
             aria-current={view.kind === 'personal' ? 'page' : undefined}
             className={`${navBase} ${view.kind === 'personal' ? navActive : navIdle}`}
           >
-            <span aria-hidden="true">🏠</span>
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 flex-none items-center justify-center rounded-lg bg-accent-soft text-[11px] font-bold text-accent-ink"
+            >
+              ✓
+            </span>
             <span className="truncate">My tasks</span>
           </button>
         </div>
 
         <div>
-          <div className="mb-1 flex items-center justify-between gap-2 px-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-              Teams
-            </p>
+          <div className="mb-2 flex items-center justify-between gap-2 px-3">
+            <p className="eyebrow">Teams</p>
             <button
               type="button"
               onClick={() => {
@@ -96,21 +103,21 @@ export function Sidebar({
               }}
               aria-label="New team"
               title="New team"
-              className="rounded-md px-1 text-sm text-slate-400 transition hover:bg-slate-100 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-500 dark:hover:bg-slate-800 dark:hover:text-indigo-300"
+              className="icon-btn h-6 w-6 rounded-lg text-[15px] leading-none"
             >
               +
             </button>
           </div>
 
-          {loading && <p className="px-3 py-1 text-xs text-slate-400">Loading teams…</p>}
+          {loading && <p className="px-3 py-1 text-xs text-faint">Loading teams…</p>}
 
           {!loading && teams.length === 0 && (
-            <p className="px-3 py-1 text-xs text-slate-400 dark:text-slate-500">
+            <p className="px-3 py-1 text-xs leading-relaxed text-faint">
               No teams yet. Create one to share a board.
             </p>
           )}
 
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             {teams.map((team) => {
               const active = view.kind === 'team' && view.teamId === team.id
               return (
@@ -122,11 +129,18 @@ export function Sidebar({
                   title={team.name}
                   className={`${navBase} ${active ? navActive : navIdle}`}
                 >
-                  <span aria-hidden="true">👥</span>
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 flex-none rounded-full bg-gradient-to-br from-accent to-accent-2"
+                  />
                   <span className="min-w-0 flex-1 truncate">{team.name}</span>
                   {team.role === 'owner' && (
-                    <span aria-label="You are the host" title="You are the host" className="text-xs">
-                      👑
+                    <span
+                      aria-label="You are the host"
+                      title="You are the host"
+                      className="text-[11px] text-accent"
+                    >
+                      ★
                     </span>
                   )}
                 </button>
@@ -135,7 +149,7 @@ export function Sidebar({
           </div>
 
           {creating && (
-            <form onSubmit={handleCreate} className="mt-2 px-1">
+            <form onSubmit={handleCreate} className="mt-3 rounded-xl bg-sunken p-2.5">
               <label className="sr-only" htmlFor="new-team-name">
                 Team name
               </label>
@@ -147,16 +161,16 @@ export function Sidebar({
                 placeholder="Team name"
                 maxLength={60}
                 autoFocus
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="field text-xs"
               />
               {createError && (
-                <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">{createError}</p>
+                <p className="mt-1.5 text-[11px] font-medium text-bad">{createError}</p>
               )}
-              <div className="mt-1.5 flex gap-1.5">
+              <div className="mt-2 flex gap-1.5">
                 <button
                   type="submit"
                   disabled={saving || !name.trim()}
-                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                  className="btn btn-primary px-3 py-1.5 text-[11px]"
                 >
                   {saving ? 'Creating…' : 'Create'}
                 </button>
@@ -166,7 +180,7 @@ export function Sidebar({
                     setCreating(false)
                     setCreateError(null)
                   }}
-                  className="rounded-lg px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="btn btn-quiet px-3 py-1.5 text-[11px]"
                 >
                   Cancel
                 </button>
@@ -174,17 +188,23 @@ export function Sidebar({
             </form>
           )}
 
-          {error && <p className="mt-2 px-3 text-[11px] text-red-600 dark:text-red-400">{error}</p>}
+          {error && <p className="mt-2 px-3 text-[11px] font-medium text-bad">{error}</p>}
         </div>
       </nav>
 
-      <div className="border-t border-slate-200 pt-3 dark:border-slate-800">
-        <p className="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
-          Signed in as
-        </p>
-        <p className="truncate text-xs font-medium text-slate-600 dark:text-slate-300" title={email}>
-          {email}
-        </p>
+      <div className="flex items-center gap-2.5 border-t border-line pt-4">
+        <span
+          aria-hidden="true"
+          className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-hover text-xs font-bold text-soft"
+        >
+          {initial(email)}
+        </span>
+        <div className="min-w-0">
+          <p className="eyebrow">Signed in as</p>
+          <p className="truncate text-xs font-medium text-soft" title={email}>
+            {email}
+          </p>
+        </div>
       </div>
     </div>
   )

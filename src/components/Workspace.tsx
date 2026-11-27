@@ -74,13 +74,13 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto flex w-full max-w-6xl">
-        <aside className="hidden w-64 flex-none border-r border-slate-200 bg-white/60 lg:block dark:border-slate-800 dark:bg-slate-900/40">
-          <div className="sticky top-0 h-screen overflow-y-auto">{sidebar}</div>
+      <div className="mx-auto flex w-full max-w-[1240px] gap-8 sm:px-5 lg:px-8">
+        <aside className="hidden w-[250px] flex-none py-6 lg:block">
+          <div className="panel sticky top-6 bg-surface/85 backdrop-blur-xl">{sidebar}</div>
         </aside>
 
-        <div className="min-w-0 flex-1 px-4 py-8 sm:px-6 lg:px-10">
-          <div className="mx-auto w-full max-w-2xl">
+        <div className="min-w-0 flex-1 px-4 pb-16 pt-7 sm:px-2 sm:pt-9 lg:px-0">
+          <div className="mx-auto w-full max-w-[740px]">
             <Header
               title={activeTeam ? activeTeam.name : 'My tasks'}
               subtitle={
@@ -94,14 +94,15 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               email={user.email}
               onSignOut={() => void handleSignOut()}
               signingOut={signingOut}
+              isTeam={Boolean(activeTeam)}
             />
 
             {view.kind === 'team' && !activeTeam ? (
-              <main className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+              <main className="panel px-6 py-16 text-center text-sm text-soft">
                 Loading team…
               </main>
             ) : activeTeam ? (
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="panel rise-in overflow-hidden">
                 <TeamPage
                   key={activeTeam.id}
                   team={activeTeam}
@@ -128,15 +129,15 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
             type="button"
             aria-label="Close navigation"
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-slate-900/50"
+            className="absolute inset-0 bg-ink/40 backdrop-blur-sm"
           />
-          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto border-r border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <aside className="panel absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto rounded-l-none shadow-pop">
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
               aria-label="Close navigation"
               title="Close navigation"
-              className="absolute right-3 top-4 z-10 rounded-lg px-2 py-1 text-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="icon-btn absolute right-3 top-3 z-10"
             >
               ✕
             </button>

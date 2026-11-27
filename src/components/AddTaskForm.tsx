@@ -16,12 +16,6 @@ interface AddTaskFormProps {
   defaultAssigneeId?: string
 }
 
-const fieldClasses =
-  'rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 transition ' +
-  'placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none ' +
-  'dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100 dark:placeholder:text-slate-500 ' +
-  'dark:focus:border-indigo-400 dark:focus:bg-slate-800'
-
 export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskFormProps) {
   const [text, setText] = useState('')
   const [priority, setPriority] = useState<Priority>('medium')
@@ -52,7 +46,7 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-slate-200 p-4 dark:border-slate-800"
+      className="border-b border-line bg-gradient-to-b from-accent-soft/45 to-transparent p-4 sm:p-5"
       aria-label="Add a task"
     >
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -65,29 +59,26 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           maxLength={500}
           autoComplete="off"
           aria-label="New task"
-          className={`${fieldClasses} min-w-0 flex-1`}
+          className="field min-w-0 flex-1 rounded-xl py-2.5 pl-3.5 text-[13px] shadow-sm"
         />
 
-        <button
-          type="submit"
-          className="flex-none rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-        >
-          Add
+        <button type="submit" className="btn btn-primary flex-none px-5 py-2.5">
+          <span aria-hidden="true" className="text-base leading-none">
+            +
+          </span>
+          Add task
         </button>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-          <span className="sr-only">Priority</span>
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${PRIORITY_META[priority].dot}`}
-          />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${PRIORITY_META[priority].dot}`} />
+          <span className="text-[11px] font-medium text-faint">Priority</span>
           <select
             value={priority}
             onChange={(event) => setPriority(event.target.value as Priority)}
             aria-label="Priority"
-            className={`${fieldClasses} cursor-pointer py-1.5 text-xs`}
+            className="w-auto cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink outline-none focus:ring-0"
           >
             {PRIORITIES.map((value) => (
               <option key={value} value={value}>
@@ -98,18 +89,16 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
         </label>
 
         {assignees && assignees.length > 1 && (
-          <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
-            <span aria-hidden="true" className="text-xs">
-              👤
+          <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
+            <span aria-hidden="true" className="text-[11px]">
+              ◉
             </span>
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Assign to
-            </span>
+            <span className="text-[11px] font-medium text-faint">Assign to</span>
             <select
               value={assigneeId}
               onChange={(event) => setAssigneeId(event.target.value)}
               aria-label="Assign task to"
-              className="cursor-pointer bg-transparent text-xs text-slate-700 focus:outline-none dark:text-slate-200"
+              className="max-w-32 cursor-pointer bg-transparent text-xs font-semibold text-ink outline-none"
             >
               {assignees.map((option) => (
                 <option key={option.id} value={option.id}>
@@ -120,19 +109,17 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           </label>
         )}
 
-        <label className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 dark:border-slate-700 dark:bg-slate-800/60">
-          <span aria-hidden="true" className="text-xs">
-            📅
+        <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
+          <span aria-hidden="true" className="text-[11px]">
+            ◷
           </span>
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Deadline
-          </span>
+          <span className="text-[11px] font-medium text-faint">Deadline</span>
           <input
             type="date"
             value={dueDate}
             onChange={(event) => setDueDate(event.target.value)}
             aria-label="Deadline date (optional)"
-            className="cursor-pointer bg-transparent text-xs text-slate-700 focus:outline-none dark:text-slate-200 dark:[color-scheme:dark]"
+            className="cursor-pointer bg-transparent text-xs font-medium text-ink outline-none dark:[color-scheme:dark]"
           />
           <input
             type="time"
@@ -140,7 +127,7 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
             onChange={(event) => setDueTime(event.target.value)}
             aria-label="Deadline time (optional)"
             title="Optional time"
-            className="cursor-pointer bg-transparent text-xs text-slate-700 focus:outline-none dark:text-slate-200 dark:[color-scheme:dark]"
+            className="w-[4.5rem] cursor-pointer bg-transparent text-xs font-medium text-ink outline-none dark:[color-scheme:dark]"
           />
         </label>
 
@@ -151,9 +138,9 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
               setDueDate('')
               setDueTime('')
             }}
-            className="rounded-lg px-2 py-1 text-xs text-slate-500 underline-offset-2 hover:text-red-600 hover:underline dark:text-slate-400 dark:hover:text-red-400"
+            className="rounded-lg px-2 py-1 text-[11px] font-medium text-faint underline-offset-2 transition hover:text-bad hover:underline"
           >
-            Clear deadline
+            Clear
           </button>
         )}
       </div>

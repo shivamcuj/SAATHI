@@ -45,22 +45,21 @@ export function TasksPage() {
 
   if (loading) {
     return (
-      <main className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Loading your tasks…</p>
+      <main className="panel px-6 py-16 text-center text-sm text-soft">
+        <span className="mb-3 block text-2xl" aria-hidden="true">
+          ✦
+        </span>
+        Loading your tasks…
       </main>
     )
   }
 
   if (loadError) {
     return (
-      <main className="rounded-2xl border border-red-200 bg-white px-6 py-12 text-center shadow-sm dark:border-red-500/30 dark:bg-slate-900">
+      <main className="panel border-bad/30 px-6 py-12 text-center">
         <h2 className="text-lg font-semibold">Could not load your tasks</h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{loadError}</p>
-        <button
-          type="button"
-          onClick={() => void reload()}
-          className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500"
-        >
+        <p className="mt-1 text-sm text-soft">{loadError}</p>
+        <button type="button" onClick={() => void reload()} className="btn btn-primary mt-4">
           Try again
         </button>
       </main>
@@ -69,7 +68,7 @@ export function TasksPage() {
 
   return (
     <>
-      <main className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <main className="panel rise-in overflow-hidden">
         <AddTaskForm onAdd={handleAdd} />
         <Toolbar
           filter={filter}
@@ -98,17 +97,24 @@ export function TasksPage() {
         />
       </main>
 
-      <p className="mt-4 text-center text-xs text-slate-400 dark:text-slate-600">
+      <p className="mt-4 flex items-center justify-center gap-1.5 text-center text-xs text-faint">
+        <span
+          aria-hidden="true"
+          className={
+            'h-1.5 w-1.5 rounded-full ' +
+            (saveState === 'error' ? 'bg-bad' : saveState === 'saving' ? 'bg-warn' : 'bg-good')
+          }
+        />
         {saveState === 'saving' && 'Saving…'}
         {saveState === 'idle' && 'Saved automatically to your account.'}
         {saveState === 'saved' && 'Saved automatically to your account.'}
         {saveState === 'error' && (
           <>
-            <span className="text-red-600 dark:text-red-400">Could not save changes.</span>{' '}
+            <span className="font-medium text-bad">Could not save changes.</span>{' '}
             <button
               type="button"
               onClick={() => void retrySave()}
-              className="font-semibold underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-300"
+              className="font-semibold text-accent underline-offset-2 hover:underline"
               title={saveError ?? undefined}
             >
               Retry

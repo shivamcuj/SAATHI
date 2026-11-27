@@ -33,12 +33,6 @@ const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = 
   },
 }
 
-const fieldClasses =
-  'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 transition ' +
-  'placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none ' +
-  'dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100 dark:placeholder:text-slate-500 ' +
-  'dark:focus:border-indigo-400 dark:focus:bg-slate-800'
-
 export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
   const { login, register, forgotPassword, resetPassword } = useAuth()
   const resetToken = useMemo(
@@ -56,6 +50,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
 
   const copy = COPY[mode]
   const isDark = theme === 'dark'
+  const themeLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode'
 
   function switchMode(next: Mode) {
     setMode(next)
@@ -112,32 +107,49 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
       <header className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">To-Do</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Stay on top of what matters.
-          </p>
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="brand-mark">
+            ✓
+          </span>
+          <div>
+            <h1 className="text-xl font-bold leading-tight tracking-tight">SAATHI</h1>
+            <p className="eyebrow mt-0.5">To-Do, together</p>
+          </div>
         </div>
 
         <button
           type="button"
           onClick={onToggleTheme}
-          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className="inline-flex h-10 w-10 flex-none items-center justify-center rounded-xl border border-slate-200 bg-white text-lg shadow-sm transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800"
+          aria-label={themeLabel}
+          title={themeLabel}
+          className="icon-btn h-10 w-10 rounded-xl border border-line bg-surface text-base shadow-card"
         >
           <span aria-hidden="true">{isDark ? '☀️' : '🌙'}</span>
         </button>
       </header>
 
-      <main className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-lg font-semibold">{copy.title}</h2>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{copy.subtitle}</p>
+      <div className="mb-5 px-1">
+        <p className="text-[26px] font-semibold leading-tight tracking-[-0.035em]">
+          A calmer way to get things done.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          <span className="chip bg-surface text-soft shadow-sm">Private tasks</span>
+          <span className="chip bg-surface text-soft shadow-sm">Shared teams</span>
+          <span className="chip bg-surface text-soft shadow-sm">Live progress</span>
+        </div>
+      </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3" aria-label={copy.title}>
+      <main className="panel rise-in p-6 sm:p-7">
+        <h2 className="text-lg font-semibold tracking-tight">{copy.title}</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-soft">{copy.subtitle}</p>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5" aria-label={copy.title}>
           {mode !== 'reset' && (
             <div>
-              <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <label
+                htmlFor="auth-email"
+                className="mb-1.5 block text-[11px] font-semibold text-soft"
+              >
                 Email
               </label>
               <input
@@ -149,14 +161,17 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@example.com"
-                className={fieldClasses}
+                className="field"
               />
             </div>
           )}
 
           {mode !== 'forgot' && (
             <div>
-              <label htmlFor="auth-password" className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <label
+                htmlFor="auth-password"
+                className="mb-1.5 block text-[11px] font-semibold text-soft"
+              >
                 {mode === 'reset' ? 'New password' : 'Password'}
               </label>
               <input
@@ -170,14 +185,17 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="At least 8 characters"
-                className={fieldClasses}
+                className="field"
               />
             </div>
           )}
 
           {(mode === 'register' || mode === 'reset') && (
             <div>
-              <label htmlFor="auth-confirm" className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+              <label
+                htmlFor="auth-confirm"
+                className="mb-1.5 block text-[11px] font-semibold text-soft"
+              >
                 Confirm password
               </label>
               <input
@@ -190,7 +208,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
                 placeholder="Repeat your password"
-                className={fieldClasses}
+                className="field"
               />
             </div>
           )}
@@ -198,7 +216,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
           {error && (
             <p
               role="alert"
-              className="rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-500/10 dark:text-red-300"
+              className="rounded-xl bg-bad-soft px-3 py-2 text-xs font-medium text-bad"
             >
               {error}
             </p>
@@ -207,30 +225,26 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
           {notice && (
             <p
               role="status"
-              className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+              className="rounded-xl bg-good-soft px-3 py-2 text-xs font-medium text-good"
             >
               {notice}
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
-          >
+          <button type="submit" disabled={busy} className="btn btn-primary w-full py-2.5">
             {busy ? 'Please wait…' : copy.submit}
           </button>
         </form>
 
-        <div className="mt-5 space-y-2 border-t border-slate-200 pt-4 text-center text-xs dark:border-slate-800">
+        <div className="mt-5 space-y-2 border-t border-line pt-4 text-center text-xs">
           {mode === 'login' && (
             <>
-              <p className="text-slate-500 dark:text-slate-400">
+              <p className="text-soft">
                 New here?{' '}
                 <button
                   type="button"
                   onClick={() => switchMode('register')}
-                  className="font-semibold text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
+                  className="font-semibold text-accent underline-offset-2 hover:underline"
                 >
                   Create an account
                 </button>
@@ -238,7 +252,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
               <button
                 type="button"
                 onClick={() => switchMode('forgot')}
-                className="text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+                className="text-faint underline-offset-2 hover:text-ink hover:underline"
               >
                 Forgot your password?
               </button>
@@ -246,12 +260,12 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
           )}
 
           {mode === 'register' && (
-            <p className="text-slate-500 dark:text-slate-400">
+            <p className="text-soft">
               Already have an account?{' '}
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className="font-semibold text-indigo-600 underline-offset-2 hover:underline dark:text-indigo-400"
+                className="font-semibold text-accent underline-offset-2 hover:underline"
               >
                 Sign in
               </button>
@@ -262,7 +276,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             <button
               type="button"
               onClick={() => switchMode('login')}
-              className="text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+              className="text-faint underline-offset-2 hover:text-ink hover:underline"
             >
               Back to sign in
             </button>
@@ -270,7 +284,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
         </div>
       </main>
 
-      <p className="mt-4 text-center text-xs text-slate-400 dark:text-slate-600">
+      <p className="mt-4 text-center text-xs text-faint">
         Passwords are hashed on the server. Sessions use a secure cookie.
       </p>
     </div>

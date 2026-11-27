@@ -35,11 +35,11 @@ export function Toolbar({
   counts,
 }: ToolbarProps) {
   return (
-    <div className="flex flex-col gap-2 border-b border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-3 border-b border-line p-4 sm:px-5 sm:flex-row sm:items-center">
       <div
         role="tablist"
         aria-label="Filter tasks"
-        className="flex flex-none flex-wrap gap-0.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/70"
+        className="flex flex-none flex-wrap gap-1 rounded-[14px] bg-sunken p-1"
       >
         {FILTERS.map((value) => {
           const selected = filter === value
@@ -52,20 +52,21 @@ export function Toolbar({
               aria-selected={selected}
               onClick={() => onFilterChange(value)}
               className={
-                'rounded-lg px-3 py-1.5 text-xs font-medium transition ' +
+                'seg ' +
                 (selected
                   ? alert
-                    ? 'bg-red-600 text-white shadow-sm'
-                    : 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                    ? 'bg-bad text-white shadow-sm'
+                    : 'seg-active'
                   : alert
-                    ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200')
+                    ? 'text-bad hover:bg-bad-soft'
+                    : '')
               }
             >
               {FILTER_LABELS[value]}
               <span
                 className={
-                  'ml-1.5 tabular-nums ' + (selected && alert ? 'text-white/80' : 'opacity-60')
+                  'ml-1.5 text-[11px] font-semibold tabular-nums ' +
+                  (selected && alert ? 'text-white/75' : 'text-faint')
                 }
               >
                 {counts[value]}
@@ -76,20 +77,28 @@ export function Toolbar({
       </div>
 
       <div className="flex flex-1 items-center gap-2 sm:justify-end">
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder="Search tasks…"
-          aria-label="Search tasks"
-          className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-indigo-400 sm:max-w-48"
-        />
+        <div className="relative min-w-0 flex-1 sm:max-w-52">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-faint"
+          >
+            ⌕
+          </span>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Search tasks…"
+            aria-label="Search tasks"
+            className="field py-1.5 pl-8 text-xs"
+          />
+        </div>
 
         <select
           value={sortBy}
           onChange={(event) => onSortChange(event.target.value as SortBy)}
           aria-label="Sort tasks"
-          className="flex-none cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs text-slate-700 transition focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200"
+          className="field w-auto flex-none cursor-pointer py-1.5 text-xs font-medium"
         >
           {SORT_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
