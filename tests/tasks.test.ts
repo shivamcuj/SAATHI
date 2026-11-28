@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addSubtask,
+  calculateSubtaskProgress,
   createTask,
   deadlineInstant,
+  deleteSubtask,
   filterTasks,
   formatDueDate,
   isOverdue,
   normalizeDeadline,
   parseDateKey,
+  parseTasks,
   setTaskDeadline,
   setTaskProgress,
+  toggleSubtask,
   toggleTask,
 } from '../src/lib/tasks'
 import type { Task } from '../src/types'
@@ -144,5 +149,99 @@ describe('search and progress', () => {
     expect(setTaskProgress([task()], 't1', 100)[0]).toMatchObject({ done: true, progress: 100 })
     const done = task({ done: true, progress: 100 })
     expect(toggleTask([done], 't1')[0]).toMatchObject({ done: false, progress: 0 })
+  })
+})
+
+describe('subtasks and checklists', () => {
+  it('calculates progress and completion based on subtask done state', () => {
+    expect(calculateSubtaskProgress([])).toEqual({ progress: 0, done: false })
+    const s1 = [{ id: 's1', text: 'Step 1', done: false }]
+    expect(calculateSubtaskProgress(s1)).toEqual({ progress: 0, done: false })
+    const s2 = [
+      { id: 's1', text: 'Step 1', done: true },
+      { id: 's2', text: 'Step 2', done: false },
+    ]
+    expect(calculateSubtaskProgress(s2)).toEqual({ progress: 50, done: false })
+    const s3 = [
+      { id: 's1', text: 'Step 1', done: true },
+      { id: 's2', text: 'Step 2', done: true },
+    ]
+    expect(calculateSubtaskProgress(s3)).toEqual({ progress: 100, done: true })
+  })
+
+  it('adds subtasks to a task and updates progress dynamically', () => {
+    const original = task({ id: 't1' })
+    const withFirst = addSubtask([original], 't1', 'First step')
+    expect(withFirst[0].subtasks).toHaveLength(1)
+    expect(withFirst[0].subtasks?.[0].text).toBe('First step')
+    expect(withFirst[0].progress).toBe(0)
+
+    const withSecond = addSubtask(withFirst, 't1', 'Second step')
+    expect(withSecond[0].subtasks).toHaveLength(2)
+
+    const toggled = toggleSubtask(withSecond, 't1', withSecond[0].subtasks![0].id)
+    expect(toggled[0].progress).toBe(50)
+    expect(toggled[0].done).toBe(false)
+
+    const bothDone = toggleSubtask(toggled, 't1', toggled[0].subtasks![1].id)
+    expect(bothDone[0].progress).toBe(100)
+    expect(bothDone[0].done).toBe(true)
+  })
+
+  it('deletes subtasks and recomputes completion', () => {
+    const original = task({
+      id: 't1',
+      subtasks: [
+        { id: 's1', text: 'A', done: true },
+        { id: 's2', text: 'B', done: false },
+      ],
+      progress: 50,
+      done: false,
+    })
+    const afterDelete = deleteSubtask([original], 't1', 's2')
+    expect(afterDelete[0].subtasks).toHaveLength(1)
+    expect(afterDelete[0].progress).toBe(100)
+    expect(afterDelete[0].done).toBe(true)
+  })
+
+  it('cascades toggleTask to all subtasks', () => {
+    const withSubtasks = task({
+      id: 't1',
+      done: false,
+      progress: 50,
+      subtasks: [
+        { id: 's1', text: 'A', done: true },
+        { id: 's2', text: 'B', done: false },
+      ],
+    })
+    const completed = toggleTask([withSubtasks], 't1')[0]
+    expect(completed.done).toBe(true)
+    expect(completed.progress).toBe(100)
+    expect(completed.subtasks?.every((s) => s.done)).toBe(true)
+
+    const reopened = toggleTask([completed], 't1')[0]
+    expect(reopened.done).toBe(false)
+    expect(reopened.progress).toBe(0)
+    expect(reopened.subtasks?.every((s) => !s.done)).toBe(true)
+  })
+
+  it('parses subtasks defensively from stored data', () => {
+    const raw = [
+      {
+        id: 't1',
+        text: 'Main task',
+        subtasks: [
+          { id: 's1', text: 'Clean room', done: true },
+          { id: 's2', text: 'Do laundry', done: false },
+        ],
+      },
+    ]
+    const parsed = parseTasks(raw)
+    expect(parsed?.[0].subtasks).toHaveLength(2)
+    expect(parsed?.[0].subtasks?.[0]).toEqual({
+      id: 's1',
+      text: 'Clean room',
+      done: true,
+    })
   })
 })

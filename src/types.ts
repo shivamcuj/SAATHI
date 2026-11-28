@@ -6,6 +6,12 @@ export type SortBy = 'created' | 'dueDate' | 'priority'
 
 export type Theme = 'light' | 'dark'
 
+export interface Subtask {
+  id: string
+  text: string
+  done: boolean
+}
+
 export interface Task {
   id: string
   text: string
@@ -23,6 +29,8 @@ export interface Task {
   progress: number
   /** Free-form progress notes, e.g. "finished the outline". */
   notes: string
+  /** Structured checklist items linked to progress. */
+  subtasks?: Subtask[]
   createdAt: number
 }
 

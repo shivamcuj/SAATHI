@@ -1,4 +1,4 @@
-import type { Filter, Priority, SortBy, Task } from '../types'
+import type { Filter, Priority, SortBy, Subtask, Task } from '../types'
 import { PRIORITY_RANK } from './priority'
 
 const MAX_TEXT_LENGTH = 500
@@ -99,14 +99,39 @@ export function clampProgress(value: number): number {
 }
 
 /**
+ * Calculates progress percentage and completion status based on completed subtasks.
+ */
+export function calculateSubtaskProgress(subtasks: Subtask[]): { progress: number; done: boolean } {
+  if (!subtasks || subtasks.length === 0) return { progress: 0, done: false }
+  const completed = subtasks.filter((s) => s.done).length
+  const progress = Math.round((completed / subtasks.length) * 100)
+  return { progress, done: progress === 100 }
+}
+
+/**
  * Progress and completion are a single source of truth: reaching 100% marks the
  * task done, dropping below 100% reopens it.
  */
 export function setTaskProgress(tasks: Task[], id: string, value: number): Task[] {
   const progress = clampProgress(value)
-  return tasks.map((task) =>
-    task.id === id ? { ...task, progress, done: progress === 100 } : task,
-  )
+  const done = progress === 100
+  return tasks.map((task) => {
+    if (task.id !== id) return task
+    let nextSubtasks = task.subtasks
+    if (task.subtasks && task.subtasks.length > 0) {
+      if (progress === 100) {
+        nextSubtasks = task.subtasks.map((s) => ({ ...s, done: true }))
+      } else if (progress === 0) {
+        nextSubtasks = task.subtasks.map((s) => ({ ...s, done: false }))
+      }
+    }
+    return {
+      ...task,
+      progress,
+      done,
+      ...(nextSubtasks !== undefined ? { subtasks: nextSubtasks } : {}),
+    }
+  })
 }
 
 export function setTaskNotes(tasks: Task[], id: string, notes: string): Task[] {
@@ -118,10 +143,72 @@ export function setTaskNotes(tasks: Task[], id: string, notes: string): Task[] {
 export function toggleTask(tasks: Task[], id: string): Task[] {
   return tasks.map((task) => {
     if (task.id !== id) return task
-    // Keep `done` and `progress` consistent in both directions.
-    return task.done
-      ? { ...task, done: false, progress: 0 }
-      : { ...task, done: true, progress: 100 }
+    const nextDone = !task.done
+    const nextProgress = nextDone ? 100 : 0
+    const nextSubtasks = task.subtasks?.map((s) => ({ ...s, done: nextDone }))
+    return {
+      ...task,
+      done: nextDone,
+      progress: nextProgress,
+      ...(nextSubtasks !== undefined ? { subtasks: nextSubtasks } : {}),
+    }
+  })
+}
+
+export function addSubtask(tasks: Task[], taskId: string, text: string): Task[] {
+  const trimmed = text.trim()
+  if (!trimmed) return tasks
+
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const newSub: Subtask = {
+      id: newId(),
+      text: trimmed.slice(0, MAX_TEXT_LENGTH),
+      done: false,
+    }
+    const subtasks = [...(task.subtasks ?? []), newSub]
+    const { progress, done } = calculateSubtaskProgress(subtasks)
+    return { ...task, subtasks, progress, done }
+  })
+}
+
+export function toggleSubtask(tasks: Task[], taskId: string, subtaskId: string): Task[] {
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const currentSubtasks = task.subtasks ?? []
+    const subtasks = currentSubtasks.map((s) => (s.id === subtaskId ? { ...s, done: !s.done } : s))
+    const { progress, done } = calculateSubtaskProgress(subtasks)
+    return { ...task, subtasks, progress, done }
+  })
+}
+
+export function deleteSubtask(tasks: Task[], taskId: string, subtaskId: string): Task[] {
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const subtasks = (task.subtasks ?? []).filter((s) => s.id !== subtaskId)
+    if (subtasks.length === 0) {
+      return { ...task, subtasks: [] }
+    }
+    const { progress, done } = calculateSubtaskProgress(subtasks)
+    return { ...task, subtasks, progress, done }
+  })
+}
+
+export function updateSubtaskText(
+  tasks: Task[],
+  taskId: string,
+  subtaskId: string,
+  text: string,
+): Task[] {
+  const trimmed = text.trim()
+  if (!trimmed) return tasks
+
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const subtasks = (task.subtasks ?? []).map((s) =>
+      s.id === subtaskId ? { ...s, text: trimmed.slice(0, MAX_TEXT_LENGTH) } : s,
+    )
+    return { ...task, subtasks }
   })
 }
 
@@ -578,6 +665,21 @@ export function parseTasks(raw: unknown): Task[] | null {
         ? record.dueTimeZone
         : null
 
+    const subtasks = Array.isArray(record.subtasks)
+      ? record.subtasks.flatMap((s): Subtask[] => {
+          if (!s || typeof s !== 'object') return []
+          const sub = s as Record<string, unknown>
+          if (typeof sub.text !== 'string' || !sub.text.trim()) return []
+          return [
+            {
+              id: typeof sub.id === 'string' ? sub.id : newId(),
+              text: sub.text.trim().slice(0, MAX_TEXT_LENGTH),
+              done: Boolean(sub.done),
+            },
+          ]
+        })
+      : undefined
+
     return [
       {
         id: typeof record.id === 'string' ? record.id : newId(),
@@ -590,6 +692,7 @@ export function parseTasks(raw: unknown): Task[] | null {
         dueTimeZone,
         progress,
         notes: typeof record.notes === 'string' ? record.notes.slice(0, MAX_NOTES_LENGTH) : '',
+        subtasks: subtasks && subtasks.length > 0 ? subtasks : undefined,
         createdAt: typeof record.createdAt === 'number' ? record.createdAt : Date.now(),
       },
     ]

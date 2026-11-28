@@ -4,6 +4,7 @@ import { useNow } from '../context/NowContext'
 import { useAssignedTasks } from '../hooks/useAssignedTasks'
 import { useTaskStore } from '../hooks/useTaskStore'
 import {
+  calculateSubtaskProgress,
   clearCompleted,
   countTasks,
   createTask,
@@ -152,6 +153,15 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           onDeadline={(id, date, time) =>
             setTasks((current) => setTaskDeadline(current, id, date, time))
           }
+          onSubtasks={(id, subtasks) => {
+            setTasks((current) =>
+              current.map((task) => {
+                if (task.id !== id) return task
+                const { progress, done } = calculateSubtaskProgress(subtasks)
+                return { ...task, subtasks, progress, done }
+              }),
+            )
+          }}
         />
         <StatusBar
           total={tasks.length}

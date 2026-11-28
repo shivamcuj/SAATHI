@@ -1,4 +1,4 @@
-import type { Priority, Task, Team, TeamTask } from '../types'
+import type { Priority, Subtask, Task, Team, TeamTask } from '../types'
 import { normalizeDeadline, parseTasks } from './tasks'
 
 export interface ApiUser {
@@ -294,6 +294,7 @@ export interface TeamTaskInput {
   dueDate: string | null
   dueTime?: string | null
   assigneeId?: string
+  subtasks?: Subtask[]
 }
 
 export interface TeamTaskPatch {
@@ -306,6 +307,8 @@ export interface TeamTaskPatch {
   progress?: number
   notes?: string
   assigneeId?: string
+  subtasks?: Subtask[]
+  done?: boolean
 }
 
 export async function getTeamTasks(teamId: string): Promise<TeamTask[]> {

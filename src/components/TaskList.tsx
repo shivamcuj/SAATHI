@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Filter, ReassignControl, Task, TaskIssue } from '../types'
+import type { Filter, ReassignControl, Subtask, Task, TaskIssue } from '../types'
 import { TaskItem } from './TaskItem'
 import {
   CalendarIcon,
@@ -21,6 +21,7 @@ interface TaskListProps {
   onProgress: (id: string, value: number) => void
   onNotes: (id: string, notes: string) => void
   onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
+  onSubtasks?: (id: string, subtasks: Subtask[]) => void
   /** Team boards use these to show ownership and enforce permissions. */
   renderMeta?: (task: Task) => ReactNode
   isReadOnly?: (task: Task) => boolean
@@ -43,6 +44,7 @@ export function TaskList({
   onProgress,
   onNotes,
   onDeadline,
+  onSubtasks,
   renderMeta,
   isReadOnly,
   canTrackFor,
@@ -73,6 +75,7 @@ export function TaskList({
           onProgress={onProgress}
           onNotes={onNotes}
           onDeadline={onDeadline}
+          onSubtasks={onSubtasks}
           readOnly={isReadOnly?.(task)}
           canTrack={canTrackFor?.(task) ?? true}
           meta={renderMeta?.(task)}

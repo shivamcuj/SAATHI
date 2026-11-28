@@ -12,7 +12,14 @@ import type {
 } from '../types'
 import { useTeamBoard } from '../hooks/useTeamBoard'
 import { canEditTeamTask, canTrackTeamTask, memberLabel } from '../lib/team'
-import { countTasks, filterTasks, formatDateTime, normalizeDeadline, sortTasks } from '../lib/tasks'
+import {
+  calculateSubtaskProgress,
+  countTasks,
+  filterTasks,
+  formatDateTime,
+  normalizeDeadline,
+  sortTasks,
+} from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
@@ -544,6 +551,10 @@ export function TeamPage({
             onProgress={(id, value) => board.updateTask(id, { progress: value })}
             onNotes={(id, notes) => board.updateTask(id, { notes })}
             onDeadline={handleDeadline}
+            onSubtasks={(id, subtasks) => {
+              const { progress, done } = calculateSubtaskProgress(subtasks)
+              board.updateTask(id, { subtasks, progress, done })
+            }}
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}
             canTrackFor={canTrack}

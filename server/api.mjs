@@ -37,6 +37,7 @@ const TEAM_TASK_CREATE_KEYS = new Set([
   'assigneeId',
   'dueAt',
   'dueTimeZone',
+  'subtasks',
 ])
 const TEAM_TASK_PATCH_KEYS = new Set([...TEAM_TASK_CREATE_KEYS, 'done'])
 
@@ -247,6 +248,24 @@ function validateDueTimeZone(value, dueDate, dueTime, label = 'Task') {
   return value
 }
 
+function validateSubtask(raw, index, taskLabel = 'Task') {
+  const label = `${taskLabel} subtask ${index + 1}`
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw httpError(422, `${label} must be an object`)
+  }
+  const id = validateId(raw.id, `${label} id`)
+  const text = validateText(raw.text, `${label} text`)
+  const done = validateDone(Boolean(raw.done), `${label} done`)
+  return { id, text, done }
+}
+
+function validateSubtasks(value, label = 'Subtasks') {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) throw httpError(422, `${label} must be an array`)
+  if (value.length > 100) throw httpError(422, `${label} cannot exceed 100 items`)
+  return value.map((item, index) => validateSubtask(item, index, label))
+}
+
 /** Strictly validates a personal task and returns its canonical stored shape. */
 function validatePersonalTask(raw, index) {
   const label = `Task ${index + 1}`
@@ -278,6 +297,8 @@ function validatePersonalTask(raw, index) {
   if (dueAt !== undefined) task.dueAt = dueAt
   const dueTimeZone = validateDueTimeZone(raw.dueTimeZone, dueDate, dueTime, label)
   if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
+  const subtasks = validateSubtasks(raw.subtasks, `${label} subtasks`)
+  if (subtasks !== undefined) task.subtasks = subtasks
   return task
 }
 
@@ -473,11 +494,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     return team.ownerId === userId || task.assigneeId === userId
   }
 
-  /** Any team member may tick a task or move its progress bar. */
+  /** Any team member may tick a task, move its progress bar, or check off subtasks. */
   function isProgressPatch(body) {
     if (!body || typeof body !== 'object') return false
     const keys = Object.keys(body)
-    return keys.length > 0 && keys.every((key) => key === 'progress' || key === 'done')
+    return keys.length > 0 && keys.every((key) => key === 'progress' || key === 'done' || key === 'subtasks')
   }
 
   function patchTeamTask(team, task, body, user) {
@@ -487,6 +508,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     if (body.text !== undefined) next.text = validateText(body.text)
     if (body.priority !== undefined) next.priority = validatePriority(body.priority)
     if (body.notes !== undefined) next.notes = validateNotes(body.notes)
+    if (body.subtasks !== undefined) {
+      const subtasks = validateSubtasks(body.subtasks, 'Subtasks')
+      if (subtasks !== undefined) next.subtasks = subtasks
+      else delete next.subtasks
+    }
 
     const clearingDueDate = body.dueDate === null
     const nextDueDate =
@@ -1033,6 +1059,8 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           if (dueAt !== undefined) task.dueAt = dueAt
           const dueTimeZone = validateDueTimeZone(body.dueTimeZone, dueDate, dueTime)
           if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
+          const subtasks = validateSubtasks(body.subtasks, 'Subtasks')
+          if (subtasks !== undefined) task.subtasks = subtasks
 
           tasks.push(task)
           db.teamTasks[team.id] = tasks

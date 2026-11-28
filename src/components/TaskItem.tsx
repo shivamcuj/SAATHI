@@ -1,16 +1,26 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
-import type { Task, Priority, ReassignControl, TaskIssue } from '../types'
-import { formatDateTime, formatDueDate, formatFullDate, isDueToday, isOverdue } from '../lib/tasks'
+import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { Priority, ReassignControl, Subtask, Task, TaskIssue } from '../types'
+import {
+  calculateSubtaskProgress,
+  formatDateTime,
+  formatDueDate,
+  formatFullDate,
+  isDueToday,
+  isOverdue,
+  newId,
+} from '../lib/tasks'
 import { PRIORITY_META } from '../lib/priority'
 import { useNow } from '../context/NowContext'
 import { DeadlineFields } from './DeadlineFields'
 import {
   AlertCircleIcon,
   CalendarIcon,
+  CheckCircleIcon,
   ChevronDownIcon,
   EditIcon,
   FileTextIcon,
+  PlusIcon,
   SparklesIcon,
   TrashIcon,
 } from './icons'
@@ -24,6 +34,8 @@ interface TaskItemProps {
   onNotes: (id: string, notes: string) => void
   /** Changes a deadline, including clearing it with empty strings. */
   onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
+  /** Updates subtasks on the task. */
+  onSubtasks?: (id: string, subtasks: Subtask[]) => void
   /** Text/delete controls are limited to the assignee and host. */
   readOnly?: boolean
   /** Completion and progress are open to every team member. Defaults to editable. */
@@ -63,6 +75,7 @@ export function TaskItem({
   onProgress,
   onNotes,
   onDeadline,
+  onSubtasks,
   readOnly = false,
   canTrack = true,
   meta,
@@ -75,7 +88,9 @@ export function TaskItem({
   const [editingDeadline, setEditingDeadline] = useState(false)
   const [draftDate, setDraftDate] = useState(task.dueDate ?? '')
   const [draftTime, setDraftTime] = useState(task.dueTime ?? '')
+  const [newSubtaskText, setNewSubtaskText] = useState('')
 
+  const subtasks = task.subtasks ?? []
   const now = useNow()
   const editRef = useRef<HTMLInputElement>(null)
   const notesId = useId()
@@ -109,6 +124,34 @@ export function TaskItem({
   const textClass =
     'block w-full break-words text-left text-[14px] font-medium leading-relaxed transition-all cursor-pointer ' +
     (task.done ? 'text-faint line-through opacity-70' : 'text-ink hover:text-accent')
+
+  function handleAddSubtask(e: FormEvent) {
+    e.preventDefault()
+    const text = newSubtaskText.trim()
+    if (!text) return
+    const newSub: Subtask = { id: newId(), text, done: false }
+    const nextSubtasks = [...subtasks, newSub]
+    setNewSubtaskText('')
+    const { progress: nextProgress } = calculateSubtaskProgress(nextSubtasks)
+    onSubtasks?.(task.id, nextSubtasks)
+    onProgress(task.id, nextProgress)
+  }
+
+  function handleToggleSubtask(subtaskId: string) {
+    const nextSubtasks = subtasks.map((s) => (s.id === subtaskId ? { ...s, done: !s.done } : s))
+    const { progress: nextProgress } = calculateSubtaskProgress(nextSubtasks)
+    onSubtasks?.(task.id, nextSubtasks)
+    onProgress(task.id, nextProgress)
+  }
+
+  function handleDeleteSubtask(subtaskId: string) {
+    const nextSubtasks = subtasks.filter((s) => s.id !== subtaskId)
+    onSubtasks?.(task.id, nextSubtasks)
+    if (nextSubtasks.length > 0) {
+      const { progress: nextProgress } = calculateSubtaskProgress(nextSubtasks)
+      onProgress(task.id, nextProgress)
+    }
+  }
 
   function startEditing() {
     setDraft(task.text)
@@ -186,12 +229,24 @@ export function TaskItem({
             </button>
           )}
 
-          {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || meta) && (
+          {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || subtasks.length > 0 || meta) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {priorityKey !== 'medium' && (
                 <span className={`chip ${priority.badge} shadow-2xs`}>
                   <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${priority.dot}`} />
                   {priority.label}
+                </span>
+              )}
+
+              {subtasks.length > 0 && (
+                <span
+                  title={`${subtasks.filter((s) => s.done).length} of ${subtasks.length} subtasks done`}
+                  className="chip gap-1 bg-sunken font-semibold text-soft shadow-2xs"
+                >
+                  <CheckCircleIcon size={11} className={task.done ? 'text-good' : 'text-accent'} />
+                  <span>
+                    {subtasks.filter((s) => s.done).length}/{subtasks.length} steps
+                  </span>
                 </span>
               )}
 
@@ -430,6 +485,85 @@ export function TaskItem({
                 <span>You can track progress. Only the assignee or host can rename or delete this task.</span>
               </div>
             )}
+
+            {/* Subtasks / Checklist Section */}
+            <div className="mt-5 border-t border-line pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5">
+                  <CheckCircleIcon size={13} className="text-accent" />
+                  <span className="eyebrow text-[10px]">Subtasks &amp; Checklist</span>
+                  {subtasks.length > 0 && (
+                    <span className="rounded-full bg-accent-soft px-1.5 py-0.2 text-[10px] font-bold text-accent-ink">
+                      {subtasks.filter((s) => s.done).length}/{subtasks.length}
+                    </span>
+                  )}
+                </div>
+                {subtasks.length > 0 && (
+                  <span className="text-[11px] font-medium text-faint">
+                    {Math.round((subtasks.filter((s) => s.done).length / subtasks.length) * 100)}% steps completed
+                  </span>
+                )}
+              </div>
+
+              {subtasks.length > 0 && (
+                <ul className="mt-3 space-y-1.5" aria-label="Subtasks">
+                  {subtasks.map((subtask) => (
+                    <li
+                      key={subtask.id}
+                      className="group/sub flex items-center gap-2.5 rounded-xl border border-line bg-sunken/40 px-3 py-2 transition-colors hover:bg-hover/50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={subtask.done}
+                        disabled={!canTrack}
+                        onChange={() => handleToggleSubtask(subtask.id)}
+                        aria-label={`Mark subtask "${subtask.text}" as ${subtask.done ? 'not done' : 'done'}`}
+                        className="task-checkbox !h-4 !w-4 !rounded-md"
+                      />
+                      <span
+                        className={
+                          'min-w-0 flex-1 break-words text-xs transition-all ' +
+                          (subtask.done ? 'text-faint line-through opacity-70' : 'font-medium text-ink')
+                        }
+                      >
+                        {subtask.text}
+                      </span>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSubtask(subtask.id)}
+                          aria-label={`Delete subtask "${subtask.text}"`}
+                          className="opacity-0 group-hover/sub:opacity-100 text-faint hover:text-bad transition-opacity p-1 cursor-pointer"
+                        >
+                          <TrashIcon size={12} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {!readOnly && (
+                <form onSubmit={handleAddSubtask} className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newSubtaskText}
+                    onChange={(e) => setNewSubtaskText(e.target.value)}
+                    placeholder="+ Add a subtask or step…"
+                    maxLength={500}
+                    className="field py-1.5 px-3 text-xs flex-1"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newSubtaskText.trim()}
+                    className="btn btn-quiet py-1.5 px-3 text-xs cursor-pointer"
+                  >
+                    <PlusIcon size={12} />
+                    <span>Add</span>
+                  </button>
+                </form>
+              )}
+            </div>
 
             {/* Notes Section */}
             <div className="mt-5 border-t border-line pt-4">
