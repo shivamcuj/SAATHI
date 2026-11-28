@@ -1175,6 +1175,14 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         if (canRespond) send(res, error.status, { ...(error.details ?? {}), error: error.message })
         return true
       }
+      if (error?.message && error.message.includes('Database is locked')) {
+        if (canRespond) {
+          send(res, 503, {
+            error: 'Database is locked by another server process. Please stop any duplicate server instances.',
+          })
+        }
+        return true
+      }
       console.error('[api] unexpected error', error)
       if (canRespond) send(res, 500, { error: 'Something went wrong on the server' })
       return true
