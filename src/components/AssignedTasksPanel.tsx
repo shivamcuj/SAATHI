@@ -3,6 +3,13 @@ import type { AssignedTask, TeamTaskPatch } from '../lib/api'
 import { useNow } from '../context/NowContext'
 import { formatDueDate, isDueToday, isOverdue } from '../lib/tasks'
 import { PRIORITY_META } from '../lib/priority'
+import {
+  AlertCircleIcon,
+  CalendarIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  UsersIcon,
+} from './icons'
 
 interface AssignedTasksPanelProps {
   tasks: AssignedTask[]
@@ -37,25 +44,28 @@ export function AssignedTasksPanel({
   }
 
   return (
-    <section className="panel rise-in mt-5 overflow-hidden" aria-labelledby="assigned-heading">
-      <div className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-accent-soft/45 to-transparent px-4 py-4 sm:px-5">
+    <section className="panel rise-in mt-6 overflow-hidden shadow-xs" aria-labelledby="assigned-heading">
+      {/* Header Banner */}
+      <div className="flex items-center gap-3 border-b border-line bg-gradient-to-b from-accent-soft/35 via-surface to-surface px-4 py-4 sm:px-5">
         <span
           aria-hidden="true"
-          className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent-soft text-base text-accent-ink"
+          className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent-soft text-accent-ink"
         >
-          ◉
+          <UsersIcon size={18} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h2 id="assigned-heading" className="text-[15px] font-semibold text-ink">
+            <h2 id="assigned-heading" className="text-[15px] font-bold text-ink">
               Assigned to you
             </h2>
             {!loading && tasks.length > 0 && (
-              <span className="chip bg-accent text-white">{open} open</span>
+              <span className="chip bg-accent font-semibold text-white shadow-2xs">
+                {open} open
+              </span>
             )}
           </div>
           <p className="mt-0.5 text-xs text-soft">
-            Team tasks waiting on you, gathered from every team.
+            Team tasks awaiting your action across all shared workspaces.
           </p>
         </div>
       </div>
@@ -63,13 +73,16 @@ export function AssignedTasksPanel({
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 border-b border-bad/30 bg-bad-soft px-4 py-2 text-xs font-medium text-bad"
+          className="flex items-center justify-between gap-3 border-b border-bad/30 bg-bad-soft px-4 py-2.5 text-xs font-medium text-bad"
         >
-          <span>{error}</span>
+          <div className="flex items-center gap-1.5">
+            <AlertCircleIcon size={14} />
+            <span>{error}</span>
+          </div>
           <button
             type="button"
             onClick={onRetry}
-            className="font-semibold underline underline-offset-2"
+            className="font-bold underline underline-offset-2"
           >
             Retry
           </button>
@@ -77,20 +90,21 @@ export function AssignedTasksPanel({
       )}
 
       {loading ? (
-        <p role="status" className="px-5 py-10 text-center text-xs text-soft">
+        <div className="flex items-center justify-center gap-2 px-5 py-10 text-xs text-soft">
+          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-accent" />
           Gathering your team tasks…
-        </p>
+        </div>
       ) : ordered.length === 0 ? (
-        <div className="flex flex-col items-center px-6 py-10 text-center">
+        <div className="flex flex-col items-center px-6 py-12 text-center">
           <span
             aria-hidden="true"
-            className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-sunken text-lg text-faint"
+            className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-sunken text-faint"
           >
-            ✓
+            <UsersIcon size={20} />
           </span>
-          <p className="text-sm text-soft">Nothing is assigned to you right now.</p>
+          <p className="text-sm font-semibold text-soft">Nothing is assigned to you right now.</p>
           <p className="mt-1 text-xs text-faint">
-            When a teammate hands you a task, it will show up here.
+            When a teammate delegates a task to you, it will appear here.
           </p>
         </div>
       ) : (
@@ -102,8 +116,8 @@ export function AssignedTasksPanel({
             const progress = typeof task.progress === 'number' ? task.progress : task.done ? 100 : 0
 
             return (
-              <li key={`${task.teamId}:${task.id}`} className="group px-4 py-3.5 sm:px-5">
-                <div className="flex items-start gap-3">
+              <li key={`${task.teamId}:${task.id}`} className="group px-4 py-3.5 transition-colors hover:bg-hover/50 sm:px-5">
+                <div className="flex items-start gap-3.5">
                   <input
                     type="checkbox"
                     checked={task.done}
@@ -118,23 +132,21 @@ export function AssignedTasksPanel({
                       onClick={() => onOpenTeam(task.teamId)}
                       aria-label={`Open "${task.text}" in ${task.teamName}`}
                       className={
-                        'block w-full break-words text-left text-[14px] font-medium leading-relaxed hover:underline ' +
-                        (task.done ? 'text-faint line-through' : 'text-ink')
+                        'block w-full break-words text-left text-[14px] font-medium leading-relaxed transition-all cursor-pointer ' +
+                        (task.done ? 'text-faint line-through opacity-70' : 'text-ink hover:text-accent')
                       }
                     >
                       {task.text}
                     </button>
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <span className="chip chip-outline gap-1.5 bg-surface font-semibold text-soft">
-                        <span aria-hidden="true" className="text-[11px] text-accent">
-                          ◈
-                        </span>
+                      <span className="chip chip-outline gap-1.5 bg-surface font-semibold text-soft shadow-2xs">
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent" />
                         {task.teamName}
                       </span>
 
                       {task.priority !== 'medium' && (
-                        <span className={`chip ${priority.badge}`}>
+                        <span className={`chip ${priority.badge} shadow-2xs`}>
                           <span
                             aria-hidden="true"
                             className={`h-1.5 w-1.5 rounded-full ${priority.dot}`}
@@ -146,15 +158,15 @@ export function AssignedTasksPanel({
                       {task.dueDate && (
                         <span
                           className={
-                            'chip ' +
+                            'chip shadow-2xs ' +
                             (overdue
-                              ? 'bg-bad-soft text-bad'
+                              ? 'border-bad/30 bg-bad-soft font-semibold text-bad'
                               : dueToday
-                                ? 'bg-warn-soft text-warn'
+                                ? 'border-warn/30 bg-warn-soft font-semibold text-warn'
                                 : 'text-soft')
                           }
                         >
-                          <span aria-hidden="true">◷</span>
+                          <CalendarIcon size={11} />
                           {formatDueDate(
                             task.dueDate,
                             task.dueTime,
@@ -167,8 +179,8 @@ export function AssignedTasksPanel({
                       )}
 
                       {task.notes.trim() && (
-                        <span title="Has notes" className="chip text-soft">
-                          <span aria-hidden="true">✎</span>
+                        <span title="Has notes" className="chip text-soft shadow-2xs">
+                          <FileTextIcon size={11} className="text-accent" />
                           <span className="sr-only">Has notes</span>
                         </span>
                       )}
@@ -177,7 +189,7 @@ export function AssignedTasksPanel({
 
                   <div className="flex flex-none items-center gap-2">
                     <span
-                      className="progress-dial !h-11 !w-11"
+                      className="progress-dial !h-10 !w-10 shadow-2xs"
                       style={{ '--pct': progress } as CSSProperties}
                       role="img"
                       aria-label={`${progress}% complete`}
@@ -193,11 +205,9 @@ export function AssignedTasksPanel({
                       onClick={() => onOpenTeam(task.teamId)}
                       aria-label={`Open ${task.teamName} board`}
                       title="Open team board"
-                      className="icon-btn"
+                      className="icon-btn h-8 w-8 rounded-lg"
                     >
-                      <span aria-hidden="true" className="text-sm">
-                        ↗
-                      </span>
+                      <ChevronRightIcon size={16} />
                     </button>
                   </div>
                 </div>

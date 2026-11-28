@@ -17,6 +17,14 @@ import { AddTaskForm } from './AddTaskForm'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
+import {
+  AlertCircleIcon,
+  ChevronDownIcon,
+  RefreshCwIcon,
+  StarIcon,
+  UsersIcon,
+  XIcon,
+} from './icons'
 
 interface TeamPageProps {
   team: Team
@@ -144,9 +152,9 @@ export function TeamPage({
     const assignee = teamTask.assigneeId === userId ? 'you' : labelFor(teamTask.assigneeId)
     const by = teamTask.createdBy === teamTask.assigneeId ? '' : ` · by ${labelFor(teamTask.createdBy)}`
     return (
-      <span>
-        ◉ {assignee}
-        {by}
+      <span className="flex items-center gap-1">
+        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+        <span>{assignee}{by}</span>
       </span>
     )
   }
@@ -198,7 +206,6 @@ export function TeamPage({
       await onRename(team.id, name)
       setRenaming(false)
     } catch (error) {
-      // Keep the form open with the draft intact so the name is not lost.
       setRenameError(describe(error))
     } finally {
       setBusy(false)
@@ -223,22 +230,25 @@ export function TeamPage({
 
   return (
     <>
-      <details open className="border-b border-line bg-sunken/30">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 text-[13px] font-semibold text-ink sm:px-5 [&::-webkit-details-marker]:hidden">
-          <span aria-hidden="true" className="text-xs text-faint transition-transform">
-            ▾
-          </span>
-          Members ({team.members.length})
-          {isHost && team.pendingInvites.length > 0 && (
-            <span className="chip ml-1 font-medium text-faint">
-              {team.pendingInvites.length} invited
-            </span>
-          )}
+      {/* Team Roster & Settings Details Drawer */}
+      <details open className="border-b border-line bg-sunken/40">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3.5 text-[13px] font-semibold text-ink sm:px-5 [&::-webkit-details-marker]:hidden">
+          <div className="flex items-center gap-2">
+            <UsersIcon size={16} className="text-accent" />
+            <span>Members &amp; Settings ({team.members.length})</span>
+            {isHost && team.pendingInvites.length > 0 && (
+              <span className="chip ml-1 bg-amber-500/10 font-medium text-amber-600 dark:text-amber-400">
+                {team.pendingInvites.length} pending
+              </span>
+            )}
+          </div>
+          <ChevronDownIcon size={14} className="text-faint transition-transform duration-200" />
         </summary>
 
         <div className="space-y-4 px-4 pb-4 text-xs sm:px-5">
+          {/* Member Invitation (Host Only) */}
           {isHost ? (
-            <>
+            <div className="rounded-xl border border-line bg-surface p-3 shadow-2xs">
               <form onSubmit={handleInvite} className="flex flex-wrap gap-2">
                 <label className="sr-only" htmlFor={`invite-${team.id}`}>
                   Invite by email
@@ -251,83 +261,92 @@ export function TeamPage({
                     setInviteEmail(event.target.value)
                     setInviteMessage(null)
                   }}
-                  placeholder="teammate@example.com"
+                  placeholder="Invite teammate by email (e.g. colleague@company.com)"
                   maxLength={200}
-                  className="field min-w-0 flex-1"
+                  className="field min-w-0 flex-1 py-1.5 text-xs"
                 />
                 <button
                   type="submit"
                   disabled={busy || !inviteEmail.trim()}
-                  className="btn btn-primary"
+                  className="btn btn-primary px-3 py-1.5 text-xs"
                 >
-                  Add person
+                  Invite person
                 </button>
               </form>
-              <p className="-mt-2 text-[11px] text-faint">
-                They join automatically when they sign in or register with that email.
+              <p className="mt-1.5 text-[11px] text-faint">
+                Teammates automatically join when they sign in or register with their email.
               </p>
-            </>
+            </div>
           ) : (
             <p className="text-[11px] leading-relaxed text-soft">
-              Everyone here can tick tasks and update progress. Only the assignee and the host can
-              rename or delete them.
+              All team members can track progress. Only the task assignee or host can rename or delete them.
             </p>
           )}
 
-          {inviteMessage && <p className="text-[11px] font-medium text-good">{inviteMessage}</p>}
+          {inviteMessage && (
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-good">
+              <span className="h-1.5 w-1.5 rounded-full bg-good" />
+              <span>{inviteMessage}</span>
+            </div>
+          )}
 
-          <ul className="flex flex-wrap gap-1.5">
-            {team.members.map((member) => (
-              <li
-                key={member.id}
-                className="chip gap-1.5 bg-surface py-1 pl-1 pr-2.5 text-soft shadow-sm"
-                title={member.email}
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-soft text-[10px] font-bold text-accent-ink"
+          {/* Members Avatars List */}
+          <div>
+            <p className="eyebrow mb-2 text-[10px]">Active Members</p>
+            <ul className="flex flex-wrap gap-2">
+              {team.members.map((member) => (
+                <li
+                  key={member.id}
+                  className="chip gap-2 bg-surface py-1 pl-1.5 pr-3 text-soft shadow-2xs border border-line"
+                  title={member.email}
                 >
-                  {initial(memberLabel(member.email))}
-                </span>
-                <span className="font-medium">{memberLabel(member.email)}</span>
-                {member.id === userId && <span className="text-faint">(you)</span>}
-                {member.role === 'owner' && (
-                  <span title="Host" className="text-accent">
-                    ★
-                  </span>
-                )}
-                {isHost && member.role !== 'owner' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        !window.confirm(
-                          `Remove ${member.email}? Their tasks will stay on the board.`,
-                        )
-                      ) {
-                        return
-                      }
-                      void runAction(() => onRemoveMember(team.id, member.id))
-                    }}
-                    aria-label={`Remove ${member.email}`}
-                    title="Remove from team"
-                    className="icon-btn icon-btn-danger ml-0.5 h-5 w-5 rounded-md text-[11px]"
+                  <span
+                    aria-hidden="true"
+                    className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-soft text-[10px] font-bold text-accent-ink"
                   >
-                    ✕
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
+                    {initial(memberLabel(member.email))}
+                  </span>
+                  <span className="font-semibold text-ink">{memberLabel(member.email)}</span>
+                  {member.id === userId && <span className="text-[10px] text-accent font-medium">(you)</span>}
+                  {member.role === 'owner' && (
+                    <span title="Team Host" className="text-amber-500">
+                      <StarIcon size={12} />
+                    </span>
+                  )}
+                  {isHost && member.role !== 'owner' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Remove ${member.email}? Their tasks will remain on the board.`,
+                          )
+                        ) {
+                          return
+                        }
+                        void runAction(() => onRemoveMember(team.id, member.id))
+                      }}
+                      aria-label={`Remove ${member.email}`}
+                      title="Remove from team"
+                      className="icon-btn icon-btn-danger ml-0.5 h-4 w-4 rounded-md text-[10px]"
+                    >
+                      <XIcon size={10} />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
 
+          {/* Pending Invites */}
           {isHost && team.pendingInvites.length > 0 && (
             <div>
-              <p className="eyebrow mb-1.5">Waiting to join</p>
+              <p className="eyebrow mb-1.5 text-[10px]">Awaiting Sign-in</p>
               <ul className="flex flex-wrap gap-1.5">
                 {team.pendingInvites.map((invite) => (
-                  <li key={invite.id} className="chip chip-outline">
-                    {invite.email}
+                  <li key={invite.id} className="chip chip-outline text-faint">
+                    <span>{invite.email}</span>
                     <button
                       type="button"
                       disabled={busy}
@@ -336,7 +355,7 @@ export function TeamPage({
                       title="Cancel invite"
                       className="icon-btn icon-btn-danger h-4 w-4 rounded text-[10px]"
                     >
-                      ✕
+                      <XIcon size={10} />
                     </button>
                   </li>
                 ))}
@@ -344,6 +363,7 @@ export function TeamPage({
             </div>
           )}
 
+          {/* Team Actions (Rename / Delete / Leave) */}
           {isHost ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
               {renaming ? (
@@ -358,12 +378,12 @@ export function TeamPage({
                     value={teamName}
                     onChange={(event) => setTeamName(event.target.value)}
                     maxLength={60}
-                    className="field w-40"
+                    className="field w-44 py-1 text-xs"
                   />
                   <button
                     type="submit"
                     disabled={busy || !teamName.trim()}
-                    className="btn btn-primary px-3 py-1.5"
+                    className="btn btn-primary px-3 py-1 text-xs"
                   >
                     Save
                   </button>
@@ -374,7 +394,7 @@ export function TeamPage({
                       setRenameError(null)
                       setTeamName(team.name)
                     }}
-                    className="btn btn-quiet px-3 py-1.5"
+                    className="btn btn-quiet px-3 py-1 text-xs"
                   >
                     Cancel
                   </button>
@@ -391,7 +411,7 @@ export function TeamPage({
                     setTeamName(team.name)
                     setRenaming(true)
                   }}
-                  className="btn btn-quiet px-2.5 py-1.5"
+                  className="btn btn-quiet px-3 py-1.5 text-xs"
                 >
                   Rename team
                 </button>
@@ -400,7 +420,7 @@ export function TeamPage({
                 type="button"
                 disabled={busy}
                 onClick={handleDelete}
-                className="btn btn-danger ml-auto px-2.5 py-1.5"
+                className="btn btn-danger ml-auto px-3 py-1.5 text-xs font-semibold"
               >
                 Delete team
               </button>
@@ -411,7 +431,7 @@ export function TeamPage({
                 type="button"
                 disabled={busy}
                 onClick={handleLeave}
-                className="btn btn-danger px-2.5 py-1.5"
+                className="btn btn-danger px-3 py-1.5 text-xs font-semibold"
               >
                 Leave team
               </button>
@@ -419,36 +439,49 @@ export function TeamPage({
           )}
 
           {actionError && (
-            <p className="text-[11px] font-medium text-bad">{actionError}</p>
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-bad">
+              <AlertCircleIcon size={12} />
+              <span>{actionError}</span>
+            </div>
           )}
         </div>
       </details>
 
+      {/* Main Board Area */}
       {board.loadError ? (
-        <main className="px-6 py-12 text-center">
-          <h2 className="text-lg font-semibold">Could not load the team board</h2>
-          <p className="mt-1 text-sm text-soft">{board.loadError}</p>
+        <main className="px-6 py-14 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-bad-soft text-bad">
+            <AlertCircleIcon size={24} />
+          </div>
+          <h2 className="text-base font-bold text-ink">Could not load the team board</h2>
+          <p className="mt-1 text-xs text-soft">{board.loadError}</p>
           <button
             type="button"
             onClick={() => void board.reload()}
-            className="btn btn-primary mt-4"
+            className="btn btn-primary mt-4 text-xs"
           >
             Try again
           </button>
         </main>
       ) : board.loading ? (
-        <main className="px-6 py-16 text-center text-sm text-soft">
-          Loading the shared board…
+        <main className="px-6 py-16 text-center text-xs text-soft">
+          <div className="flex items-center justify-center gap-2">
+            <span className="h-2 w-2 animate-ping rounded-full bg-accent" />
+            <span>Loading the shared board…</span>
+          </div>
         </main>
       ) : (
         <main className="overflow-hidden">
           {board.error && (
-            <div className="flex items-center justify-between gap-3 border-b border-bad/30 bg-bad-soft px-4 py-2 text-xs font-medium text-bad">
-              <span>{board.error}</span>
+            <div className="flex items-center justify-between gap-3 border-b border-bad/30 bg-bad-soft px-4 py-2.5 text-xs font-medium text-bad">
+              <div className="flex items-center gap-1.5">
+                <AlertCircleIcon size={14} />
+                <span>{board.error}</span>
+              </div>
               <button
                 type="button"
                 onClick={board.dismissError}
-                className="font-semibold underline underline-offset-2"
+                className="font-bold underline underline-offset-2"
               >
                 Dismiss
               </button>
@@ -461,9 +494,9 @@ export function TeamPage({
             defaultAssigneeId={userId}
           />
 
-          <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-sunken/20 px-4 py-2.5 sm:px-5">
             <label className="flex items-center gap-2 text-xs text-soft">
-              <span className="text-[11px] font-medium text-faint">Assigned to</span>
+              <span className="text-[11px] font-semibold text-faint">Filter assignee:</span>
               <select
                 value={assigneeFilter}
                 onChange={(event) => setAssigneeFilter(event.target.value)}
@@ -478,12 +511,10 @@ export function TeamPage({
                 ))}
               </select>
             </label>
+            <span className="text-[11px] text-faint hidden sm:inline">
+              Shared permissions active
+            </span>
           </div>
-
-          <p className="border-b border-line px-4 py-2 text-[11px] leading-relaxed text-faint sm:px-5">
-            Everyone can tick tasks and update progress. Only the assignee and the host can rename
-            or delete them.
-          </p>
 
           <Toolbar
             filter={filter}
@@ -523,17 +554,23 @@ export function TeamPage({
         </main>
       )}
 
+      {/* Sync Status Footer */}
       <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-faint">
-        <span>
-          Shared with {team.members.length} {team.members.length === 1 ? 'person' : 'people'} ·{' '}
-          {board.lastSyncedAt ? `Last synced ${formatDateTime(board.lastSyncedAt)}` : 'Not synced yet'}
+        <span className="flex items-center gap-1.5">
+          <UsersIcon size={12} className="text-soft" />
+          <span>
+            Shared with {team.members.length} {team.members.length === 1 ? 'person' : 'people'}
+          </span>
+          <span className="text-line-strong">·</span>
+          <span>{board.lastSyncedAt ? `Synced ${formatDateTime(board.lastSyncedAt)}` : 'Live sync'}</span>
         </span>
         <button
           type="button"
           onClick={() => void board.refresh()}
-          className="font-semibold text-accent underline-offset-2 hover:underline"
+          className="flex items-center gap-1 font-semibold text-accent underline-offset-2 hover:underline cursor-pointer"
         >
-          Refresh
+          <RefreshCwIcon size={11} />
+          <span>Refresh</span>
         </button>
       </div>
     </>

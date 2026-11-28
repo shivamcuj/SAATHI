@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react'
 import type { Filter, ReassignControl, Task, TaskIssue } from '../types'
 import { TaskItem } from './TaskItem'
+import {
+  CalendarIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  SearchIcon,
+  SparklesIcon,
+  UserIcon,
+} from './icons'
 
 interface TaskListProps {
   tasks: Task[]
@@ -54,7 +62,7 @@ export function TaskList({
   }
 
   return (
-    <ul aria-label="Tasks" className="scroll-thin max-h-[58vh] overflow-y-auto">
+    <ul aria-label="Tasks" className="scroll-thin max-h-[58vh] overflow-y-auto divide-y divide-line">
       {tasks.map((task) => (
         <TaskItem
           key={task.id}
@@ -96,37 +104,37 @@ function EmptyState({
           ? 'filter'
           : 'none'
 
-  let glyph = '✦'
   let message = 'Nothing here yet. Add your first task above.'
+  let icon = <SparklesIcon size={24} className="text-accent-ink" />
 
   if (reason === 'assignee') {
-    glyph = '◉'
+    icon = <UserIcon size={24} className="text-accent-ink" />
     message = 'No tasks for this person.'
   } else if (reason === 'query') {
-    glyph = '⌕'
+    icon = <SearchIcon size={24} className="text-accent-ink" />
     message = query.trim() ? `No tasks match “${query.trim()}”.` : 'No tasks match your search.'
   } else if (reason === 'filter') {
     if (filter === 'pending') {
-      glyph = '✓'
+      icon = <CheckIcon size={24} className="text-accent-ink" />
       message = 'Nothing pending — you are all caught up.'
     } else if (filter === 'overdue') {
-      glyph = '◎'
+      icon = <CalendarIcon size={24} className="text-good" />
       message = 'No overdue tasks. Nice work.'
     } else if (filter === 'completed') {
-      glyph = '✎'
+      icon = <CheckCircleIcon size={24} className="text-faint" />
       message = 'No completed tasks yet.'
     }
   }
 
   return (
-    <div className="flex flex-col items-center px-6 py-14 text-center">
+    <div className="flex flex-col items-center px-6 py-16 text-center">
       <span
         aria-hidden="true"
-        className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-xl font-semibold text-accent-ink"
+        className="mb-3.5 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft/60 shadow-xs"
       >
-        {glyph}
+        {icon}
       </span>
-      <p className="text-sm text-soft">{message}</p>
+      <p className="text-sm font-medium text-soft">{message}</p>
     </div>
   )
 }

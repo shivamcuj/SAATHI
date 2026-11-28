@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import type { AssigneeOption, Priority } from '../types'
 import { PRIORITIES, PRIORITY_META } from '../lib/priority'
 import { DeadlineFields } from './DeadlineFields'
+import { AlertCircleIcon, PlusIcon, UsersIcon } from './icons'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -64,51 +65,64 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-line bg-gradient-to-b from-accent-soft/45 to-transparent p-4 sm:p-5"
+      className="border-b border-line bg-gradient-to-b from-accent-soft/30 via-surface to-surface p-4 sm:p-5"
       aria-label="Add a task"
     >
+      {/* Primary Input Dock */}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <input
-          ref={textRef}
-          type="text"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value)
-            if (addError) setAddError(null)
-          }}
-          placeholder="What needs doing?"
-          maxLength={500}
-          autoComplete="off"
-          aria-label="New task"
-          className="field min-w-0 flex-1 rounded-xl py-2.5 pl-3.5 text-[13px] shadow-sm"
-        />
+        <div className="relative min-w-0 flex-1">
+          <input
+            ref={textRef}
+            type="text"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value)
+              if (addError) setAddError(null)
+            }}
+            placeholder="What needs doing? Type a task title…"
+            maxLength={500}
+            autoComplete="off"
+            aria-label="New task"
+            className="field min-w-0 rounded-xl py-3 pl-4 pr-12 text-[14px] font-medium shadow-xs focus:ring-2 focus:ring-accent/30"
+          />
+          <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 py-0.5 text-[10px] font-semibold text-faint shadow-2xs">
+            ↵
+          </span>
+        </div>
 
         <button
           type="submit"
-          disabled={submitting}
-          className="btn btn-primary flex-none px-5 py-2.5"
+          disabled={submitting || !text.trim()}
+          className="btn btn-primary flex-none px-5 py-3 shadow-sm transition-transform active:scale-95"
         >
-          <span aria-hidden="true" className="text-base leading-none">
-            +
-          </span>
-          {submitting ? 'Adding…' : 'Add task'}
+          <PlusIcon size={16} />
+          <span>{submitting ? 'Adding…' : 'Add task'}</span>
         </button>
       </div>
+
       {addError && (
-        <p role="alert" className="mt-2 text-[11px] font-medium text-bad">
-          {addError}
-        </p>
+        <div role="alert" className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-bad-soft px-3 py-1.5 text-xs font-medium text-bad">
+          <AlertCircleIcon size={14} />
+          <span>{addError}</span>
+        </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
-          <span aria-hidden="true" className={`h-2 w-2 rounded-full ${PRIORITY_META[priority].dot}`} />
-          <span className="text-[11px] font-medium text-faint">Priority</span>
+      {/* Meta Controls (Priority, Assignee, Deadlines) */}
+      <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+        {/* Priority Selector */}
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
+          <span
+            aria-hidden="true"
+            className={`h-2.5 w-2.5 rounded-full ${
+              priority === 'high' ? 'bg-rose-500' : priority === 'medium' ? 'bg-amber-500' : 'bg-slate-400'
+            }`}
+          />
+          <span className="text-[11px] font-medium text-faint">Priority:</span>
           <select
             value={priority}
             onChange={(event) => setPriority(event.target.value as Priority)}
             aria-label="Priority"
-            className="w-auto cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink outline-none focus:ring-0"
+            className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink outline-none"
           >
             {PRIORITIES.map((value) => (
               <option key={value} value={value}>
@@ -118,17 +132,16 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           </select>
         </label>
 
+        {/* Assignee for Team Tasks */}
         {assignees && assignees.length > 1 && (
-          <label className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/70 px-2.5 py-1.5">
-            <span aria-hidden="true" className="text-[11px]">
-              ◉
-            </span>
-            <span className="text-[11px] font-medium text-faint">Assign to</span>
+          <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
+            <UsersIcon size={13} className="text-soft" />
+            <span className="text-[11px] font-medium text-faint">Assign to:</span>
             <select
               value={assigneeId}
               onChange={(event) => setAssigneeId(event.target.value)}
               aria-label="Assign task to"
-              className="max-w-32 cursor-pointer bg-transparent text-xs font-semibold text-ink outline-none"
+              className="max-w-36 cursor-pointer bg-transparent text-xs font-semibold text-ink outline-none"
             >
               {assignees.map((option) => (
                 <option key={option.id} value={option.id}>
@@ -138,11 +151,11 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
             </select>
           </label>
         )}
-
       </div>
 
-      <fieldset className="mt-3 rounded-xl border border-line bg-surface/70 px-3 py-2.5">
-        <legend className="eyebrow px-1">
+      {/* Deadline Accordion / Box */}
+      <fieldset className="mt-3 rounded-xl border border-line bg-sunken/40 p-3 shadow-2xs">
+        <legend className="eyebrow px-1 text-[10px]">
           Deadline <span className="font-normal normal-case tracking-normal text-faint">· optional</span>
         </legend>
         <DeadlineFields

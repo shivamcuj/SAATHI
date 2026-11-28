@@ -4,9 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="SAATHI — a calm place for your tasks and your team's work." />
-    <meta name="theme-color" content="#f3f4f9" />
-    <title>SAATHI — To-Do</title>
+    <meta name="description" content="SAATHI — a modern, calm workspace for your tasks and your team's work." />
+    <meta name="theme-color" content="#f8fafc" />
+    <title>SAATHI — To-Do, together</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <script>
       // Apply the saved theme before first paint so there is no flash of the wrong theme.
       try {
@@ -18,7 +24,7 @@
         if (dark) document.documentElement.classList.add('dark')
         document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
         var meta = document.querySelector('meta[name="theme-color"]')
-        if (meta) meta.setAttribute('content', dark ? '#0b0e16' : '#f3f4f9')
+        if (meta) meta.setAttribute('content', dark ? '#090d16' : '#f8fafc')
       } catch (e) {}
     </script>
   </head>

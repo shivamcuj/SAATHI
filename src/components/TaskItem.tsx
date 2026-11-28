@@ -5,6 +5,15 @@ import { formatDateTime, formatDueDate, formatFullDate, isDueToday, isOverdue } 
 import { PRIORITY_META } from '../lib/priority'
 import { useNow } from '../context/NowContext'
 import { DeadlineFields } from './DeadlineFields'
+import {
+  AlertCircleIcon,
+  CalendarIcon,
+  ChevronDownIcon,
+  EditIcon,
+  FileTextIcon,
+  SparklesIcon,
+  TrashIcon,
+} from './icons'
 
 interface TaskItemProps {
   task: Task
@@ -39,8 +48,8 @@ function Detail({
   children: ReactNode
 }) {
   return (
-    <div className={`bg-surface px-3 py-2.5 ${wide ? 'col-span-2' : ''}`}>
-      <dt className="eyebrow">{label}</dt>
+    <div className={`bg-surface p-3.5 ${wide ? 'col-span-2' : ''}`}>
+      <dt className="eyebrow text-[10px]">{label}</dt>
       <dd className="mt-1 font-semibold text-ink">{children}</dd>
     </div>
   )
@@ -87,8 +96,6 @@ export function TaskItem({
   const priorityKey: Priority = task.priority in PRIORITY_META ? task.priority : 'medium'
   const priority = PRIORITY_META[priorityKey]
 
-  // Tasks can reach the UI from state that predates these fields (e.g. restored
-  // by hot reload, or older saved data), so never assume they exist.
   const notes = task.notes ?? ''
   const progress = typeof task.progress === 'number' ? task.progress : task.done ? 100 : 0
   const hasNotes = notes.trim().length > 0
@@ -100,8 +107,8 @@ export function TaskItem({
         ? 'Almost there'
         : 'In progress'
   const textClass =
-    'block w-full break-words text-left text-[14px] font-medium leading-relaxed transition ' +
-    (task.done ? 'text-faint line-through' : 'text-ink')
+    'block w-full break-words text-left text-[14px] font-medium leading-relaxed transition-all cursor-pointer ' +
+    (task.done ? 'text-faint line-through opacity-70' : 'text-ink hover:text-accent')
 
   function startEditing() {
     setDraft(task.text)
@@ -144,8 +151,9 @@ export function TaskItem({
   }
 
   return (
-    <li className="group border-b border-line transition-colors last:border-b-0 hover:bg-accent-soft/25">
-      <div className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+    <li className="group border-b border-line transition-colors last:border-b-0 hover:bg-accent-soft/20">
+      <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+        {/* Custom Styled Checkbox */}
         <input
           type="checkbox"
           checked={task.done}
@@ -156,6 +164,7 @@ export function TaskItem({
           className="task-checkbox mt-0.5"
         />
 
+        {/* Task Text & Badges */}
         <div className="min-w-0 flex-1">
           {editing ? (
             <input
@@ -178,9 +187,9 @@ export function TaskItem({
           )}
 
           {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || meta) && (
-            <span className="mt-2 flex flex-wrap items-center gap-1.5">
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {priorityKey !== 'medium' && (
-                <span className={`chip ${priority.badge}`}>
+                <span className={`chip ${priority.badge} shadow-2xs`}>
                   <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${priority.dot}`} />
                   {priority.label}
                 </span>
@@ -190,16 +199,16 @@ export function TaskItem({
                 <span
                   title={`Deadline ${formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}`}
                   className={
-                    'chip ' +
+                    'chip shadow-2xs ' +
                     (overdue
-                      ? 'bg-bad-soft text-bad'
+                      ? 'border-bad/30 bg-bad-soft font-semibold text-bad'
                       : dueToday
-                        ? 'bg-warn-soft text-warn'
+                        ? 'border-warn/30 bg-warn-soft font-semibold text-warn'
                         : 'text-soft')
                   }
                 >
-                  <span aria-hidden="true">◷</span>
-                  {formatDueDate(task.dueDate, task.dueTime, now, task.dueAt, task.dueTimeZone)}
+                  <CalendarIcon size={11} />
+                  <span>{formatDueDate(task.dueDate, task.dueTime, now, task.dueAt, task.dueTimeZone)}</span>
                   {overdue && <span className="sr-only">(overdue)</span>}
                 </span>
               )}
@@ -207,34 +216,35 @@ export function TaskItem({
               {progress > 0 && (
                 <span
                   title={`${progress}% complete`}
-                  className="chip gap-2 bg-accent-soft font-semibold text-accent-ink"
+                  className="chip gap-1.5 bg-accent-soft font-semibold text-accent-ink shadow-2xs"
                 >
                   <span
                     aria-hidden="true"
-                    className="h-1 w-6 overflow-hidden rounded-full bg-line-strong"
+                    className="h-1.5 w-7 overflow-hidden rounded-full bg-accent/20"
                   >
                     <span
                       className="block h-full rounded-full bg-accent"
                       style={{ width: `${progress}%` }}
                     />
                   </span>
-                  {progress}%
+                  <span>{progress}%</span>
                 </span>
               )}
 
               {hasNotes && (
-                <span title="Has notes" className="chip">
-                  <span aria-hidden="true">✎</span>
+                <span title="Has notes" className="chip text-soft shadow-2xs">
+                  <FileTextIcon size={11} className="text-accent" />
                   <span className="sr-only">Has notes</span>
                 </span>
               )}
 
               {meta && <span className="chip chip-outline ml-auto text-faint">{meta}</span>}
-            </span>
+            </div>
           )}
         </div>
 
-        <div className="flex flex-none items-center gap-0.5">
+        {/* Action Controls */}
+        <div className="flex flex-none items-center gap-1">
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
@@ -243,25 +253,17 @@ export function TaskItem({
             aria-label={`${expanded ? 'Hide' : 'Show'} progress and notes for "${task.text}"`}
             title={expanded ? 'Hide details' : 'Progress & notes'}
             className={
-              'inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ' +
+              'inline-flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 ' +
               (expanded
-                ? 'bg-accent-soft text-accent-ink'
-                : 'text-faint hover:bg-hover hover:text-ink')
+                ? 'bg-accent-soft text-accent-ink shadow-2xs'
+                : 'text-soft hover:bg-hover hover:text-ink')
             }
           >
-            <span aria-hidden="true">Details</span>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 12 12"
-              className={'h-3 w-3 transition-transform duration-200 ' + (expanded ? 'rotate-180' : '')}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
-            </svg>
+            <span>Details</span>
+            <ChevronDownIcon
+              size={13}
+              className={'transition-transform duration-200 ' + (expanded ? 'rotate-180' : '')}
+            />
           </button>
 
           {!readOnly && (
@@ -270,71 +272,67 @@ export function TaskItem({
                 type="button"
                 onClick={startEditing}
                 aria-label={`Edit "${task.text}"`}
-                title="Edit"
-                className="icon-btn"
+                title="Edit task"
+                className="icon-btn h-8 w-8 rounded-lg"
               >
-                <span aria-hidden="true" className="text-sm">
-                  ✎
-                </span>
+                <EditIcon size={14} />
               </button>
 
               <button
                 type="button"
                 onClick={() => onDelete(task.id)}
                 aria-label={`Delete "${task.text}"`}
-                title="Delete"
-                className="icon-btn icon-btn-danger"
+                title="Delete task"
+                className="icon-btn icon-btn-danger h-8 w-8 rounded-lg"
               >
-                <span aria-hidden="true" className="text-sm">
-                  ✕
-                </span>
+                <TrashIcon size={14} />
               </button>
             </>
           )}
         </div>
       </div>
 
+      {/* Sync Issue Alert Strip */}
       {issue && (
         <div
           role="alert"
           className="mx-4 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-bad-soft px-3 py-2 text-xs font-medium text-bad sm:mx-5"
         >
-          <span aria-hidden="true" className="text-sm leading-none">
-            !
-          </span>
+          <AlertCircleIcon size={14} className="text-bad" />
           <span className="min-w-0 flex-1">{issue.message}</span>
           <button
             type="button"
             onClick={issue.onRetry}
-            className="btn btn-quiet px-2 py-1 text-xs"
+            className="btn btn-quiet px-2.5 py-1 text-xs"
           >
             Retry
           </button>
           <button
             type="button"
             onClick={issue.onDiscard}
-            className="btn btn-quiet px-2 py-1 text-xs text-bad"
+            className="btn btn-quiet px-2.5 py-1 text-xs text-bad"
           >
             Discard
           </button>
         </div>
       )}
 
+      {/* Expanded Details Drawer */}
       {expanded && (
         <div id={detailsId} className="details-panel px-4 pb-4 sm:px-5 sm:pb-5">
-          <div className="rounded-2xl border border-line bg-surface/80 p-4 shadow-sm sm:p-5">
+          <div className="rounded-2xl border border-line bg-surface/90 p-4 shadow-sm sm:p-5">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span
                   aria-hidden="true"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-base text-accent-ink"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent-ink"
                 >
-                  ◎
+                  <SparklesIcon size={18} />
                 </span>
                 <div>
-                  <p className="text-[13px] font-semibold text-ink">Progress &amp; notes</p>
+                  <p className="text-[13px] font-bold text-ink">Progress &amp; Notes</p>
                   <p className="mt-0.5 text-xs text-soft">
-                    A clear view of where this task stands.
+                    Track completion, milestones, and context for this task.
                   </p>
                 </div>
               </div>
@@ -343,14 +341,13 @@ export function TaskItem({
                 onClick={() => setExpanded(false)}
                 aria-label={`Close details for "${task.text}"`}
                 title="Close details"
-                className="icon-btn"
+                className="icon-btn h-8 w-8 rounded-lg"
               >
-                <span aria-hidden="true" className="text-sm">
-                  ✕
-                </span>
+                <ChevronDownIcon size={16} className="rotate-180" />
               </button>
             </div>
 
+            {/* Progress Dial & Sliders */}
             <div className="grid gap-5 sm:grid-cols-[auto,1fr] sm:items-center">
               <div
                 className="progress-dial mx-auto"
@@ -360,15 +357,15 @@ export function TaskItem({
               >
                 <div className="progress-dial-inner">
                   <span className="text-lg font-bold tabular-nums text-ink">{progress}%</span>
-                  <span className="eyebrow mt-0.5">done</span>
+                  <span className="eyebrow mt-0.5 text-[9px]">done</span>
                 </div>
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="eyebrow">Completion</p>
-                    <p className="mt-1 text-sm font-semibold text-ink">{statusLabel}</p>
+                    <p className="eyebrow text-[10px]">Status</p>
+                    <p className="mt-0.5 text-sm font-semibold text-ink">{statusLabel}</p>
                   </div>
                   <span className="chip bg-accent-soft font-semibold text-accent-ink">
                     {progress}%
@@ -394,13 +391,14 @@ export function TaskItem({
                     className="mt-2 flex justify-between px-0.5 text-[11px] font-semibold tabular-nums text-faint-decor"
                   >
                     {QUICK_PROGRESS.map((tick) => (
-                      <span key={tick} className={progress >= tick ? 'text-accent' : ''}>
+                      <span key={tick} className={progress >= tick ? 'text-accent font-bold' : ''}>
                         {tick}
                       </span>
                     ))}
                   </div>
                 </div>
 
+                {/* Quick Progress Buttons */}
                 <div className="mt-3 grid grid-cols-5 gap-1.5" role="group" aria-label="Quick progress">
                   {QUICK_PROGRESS.map((value) => {
                     const active = progress === value
@@ -412,9 +410,9 @@ export function TaskItem({
                         onClick={() => onProgress(task.id, value)}
                         aria-pressed={active}
                         className={
-                          'chip w-full justify-center px-0 py-1 tabular-nums transition ' +
+                          'chip w-full justify-center px-0 py-1.5 tabular-nums transition font-semibold cursor-pointer ' +
                           (active
-                            ? 'bg-accent text-white shadow-sm'
+                            ? 'bg-accent text-white shadow-xs'
                             : 'bg-sunken text-soft hover:bg-hover hover:text-ink')
                         }
                       >
@@ -427,20 +425,20 @@ export function TaskItem({
             </div>
 
             {readOnly && (
-              <p className="mt-4 flex items-center gap-2 rounded-xl bg-sunken px-3 py-2 text-xs text-soft">
-                <span aria-hidden="true" className="text-accent">
-                  ◉
-                </span>
-                You can tick and track this task. Only the assignee and host can rename or delete it.
-              </p>
+              <div className="mt-4 flex items-center gap-2 rounded-xl bg-sunken px-3.5 py-2 text-xs text-soft">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-accent" />
+                <span>You can track progress. Only the assignee or host can rename or delete this task.</span>
+              </div>
             )}
 
+            {/* Notes Section */}
             <div className="mt-5 border-t border-line pt-4">
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor={notesId} className="eyebrow">
-                  Notes
+                <label htmlFor={notesId} className="eyebrow flex items-center gap-1.5 text-[10px]">
+                  <FileTextIcon size={12} className="text-soft" />
+                  <span>Notes &amp; Details</span>
                 </label>
-                <span className="text-xs tabular-nums text-soft">{notes.length}/2000</span>
+                <span className="text-xs tabular-nums text-faint">{notes.length}/2000</span>
               </div>
               <textarea
                 id={notesId}
@@ -449,11 +447,12 @@ export function TaskItem({
                 onChange={(event) => onNotes(task.id, event.target.value)}
                 rows={3}
                 maxLength={2000}
-                placeholder="Add context as you go — what's done, what's next…"
-                className="field mt-2 read-only:cursor-default"
+                placeholder="Add notes, bullet points, links, or context as you go…"
+                className="field mt-2 text-xs read-only:cursor-default"
               />
             </div>
 
+            {/* Metadata Grid */}
             <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line text-xs">
               <Detail label="Status">{task.done ? 'Completed' : `${progress}% complete`}</Detail>
               <Detail label="Priority">
@@ -463,16 +462,16 @@ export function TaskItem({
                 </span>
               </Detail>
 
-              <div className="col-span-2 bg-surface px-3 py-2.5">
+              <div className="col-span-2 bg-surface p-3.5">
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="eyebrow">Deadline</dt>
+                  <dt className="eyebrow text-[10px]">Deadline</dt>
                   {!readOnly && !editingDeadline && (
                     <button
                       type="button"
                       onClick={startDeadlineEdit}
-                      className="btn btn-quiet px-2 py-1 text-[11px]"
+                      className="btn btn-quiet px-2.5 py-1 text-[11px]"
                     >
-                      {task.dueDate ? 'Change' : 'Add date'}
+                      {task.dueDate ? 'Edit deadline' : '+ Add deadline'}
                     </button>
                   )}
                 </div>
@@ -505,17 +504,18 @@ export function TaskItem({
                       </div>
                     </div>
                   ) : task.dueDate ? (
-                    <>
-                      {formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}
-                      {overdue && <span className="text-bad"> · overdue</span>}
-                    </>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <CalendarIcon size={14} className="text-accent" />
+                      <span>{formatFullDate(task.dueDate, task.dueTime, task.dueAt, task.dueTimeZone)}</span>
+                      {overdue && <span className="font-semibold text-bad"> · Overdue</span>}
+                    </div>
                   ) : (
-                    <span className="font-normal text-faint">None</span>
+                    <span className="font-normal text-faint">None scheduled</span>
                   )}
                 </dd>
               </div>
 
-              <Detail label="Added" wide>
+              <Detail label="Created" wide>
                 {formatDateTime(task.createdAt)}
               </Detail>
               {reassign && (
@@ -524,7 +524,7 @@ export function TaskItem({
                     value={reassign.value}
                     onChange={(event) => reassign.onChange(event.target.value)}
                     aria-label="Reassign task"
-                    className="field w-auto cursor-pointer px-2 py-1 text-xs font-semibold"
+                    className="field w-auto cursor-pointer px-3 py-1.5 text-xs font-semibold"
                   >
                     {reassign.options.map((option) => (
                       <option key={option.id} value={option.id}>

@@ -7,6 +7,7 @@ import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { TasksPage } from './TasksPage'
 import { TeamPage } from './TeamPage'
+import { AlertCircleIcon, XIcon } from './icons'
 
 interface WorkspaceProps {
   user: ApiUser
@@ -158,26 +159,29 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto flex w-full max-w-[1240px] gap-8 sm:px-5 lg:px-8">
-        <aside className="hidden w-[250px] flex-none py-6 lg:block">
-          <div className="panel sticky top-6 bg-surface/85 backdrop-blur-xl">{sidebar}</div>
+      <div className="mx-auto flex w-full max-w-[1260px] gap-8 sm:px-6 lg:px-8">
+        <aside className="hidden w-[260px] flex-none py-6 lg:block">
+          <div className="panel sticky top-6 bg-surface/90 backdrop-blur-xl shadow-card">{sidebar}</div>
         </aside>
 
         <div className="min-w-0 flex-1 px-4 pb-16 pt-7 sm:px-2 sm:pt-9 lg:px-0">
-          <div className="mx-auto w-full max-w-[740px]">
+          <div className="mx-auto w-full max-w-[760px]">
             {flushFailure !== null && (
               <div
                 role="alert"
-                className="mb-5 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad"
+                className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad shadow-2xs"
               >
-                <p>
-                  Could not save {flushFailure} unsaved change{flushFailure === 1 ? '' : 's'}. Your
-                  board is still open — retry before leaving it.
-                </p>
+                <div className="flex items-center gap-2">
+                  <AlertCircleIcon size={16} className="text-bad" />
+                  <p>
+                    Could not save {flushFailure} unsaved change{flushFailure === 1 ? '' : 's'}. Your
+                    board is still open — retry before leaving it.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => void retryFlush()}
-                  className="mt-2 rounded-lg font-semibold underline underline-offset-2"
+                  className="font-bold underline underline-offset-2"
                 >
                   Retry saving
                 </button>
@@ -187,13 +191,16 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
             {actionError && (
               <div
                 role="alert"
-                className="mb-5 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad"
+                className="mb-5 flex items-center justify-between gap-3 rounded-2xl border border-bad/30 bg-bad-soft px-4 py-3 text-xs font-medium text-bad shadow-2xs"
               >
-                <p>{actionError}</p>
+                <div className="flex items-center gap-2">
+                  <AlertCircleIcon size={16} className="text-bad" />
+                  <p>{actionError}</p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setActionError(null)}
-                  className="mt-2 font-semibold underline underline-offset-2"
+                  className="font-bold underline underline-offset-2"
                 >
                   Dismiss
                 </button>
@@ -204,8 +211,8 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               title={activeTeam ? activeTeam.name : 'My tasks'}
               subtitle={
                 activeTeam
-                  ? 'Shared team board — everyone can see these tasks'
-                  : 'Your private tasks'
+                  ? 'Shared team board — visible to every member'
+                  : 'Your private tasks and personal to-dos'
               }
               theme={theme}
               onToggleTheme={onToggleTheme}
@@ -217,23 +224,29 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
             />
 
             {view.kind === 'team' && teamState.error ? (
-              <main className="panel px-6 py-16 text-center">
-                <h2 className="text-lg font-semibold">Could not load your teams</h2>
-                <p className="mt-1 text-sm text-soft">{teamState.error}</p>
+              <main className="panel px-6 py-16 text-center shadow-card">
+                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-bad-soft text-bad">
+                  <AlertCircleIcon size={24} />
+                </div>
+                <h2 className="text-base font-bold text-ink">Could not load your teams</h2>
+                <p className="mt-1 text-xs text-soft">{teamState.error}</p>
                 <button
                   type="button"
                   onClick={() => void teamState.refresh()}
-                  className="btn btn-primary mt-4"
+                  className="btn btn-primary mt-4 text-xs"
                 >
                   Try again
                 </button>
               </main>
             ) : view.kind === 'team' && !activeTeam ? (
-              <main className="panel px-6 py-16 text-center text-sm text-soft">
-                Loading team…
+              <main className="panel px-6 py-16 text-center text-xs text-soft shadow-card">
+                <div className="flex items-center justify-center gap-2">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-accent" />
+                  <span>Loading team…</span>
+                </div>
               </main>
             ) : activeTeam ? (
-              <div className="panel rise-in overflow-hidden">
+              <div className="panel rise-in overflow-hidden shadow-card">
                 <TeamPage
                   key={activeTeam.id}
                   team={activeTeam}
@@ -282,7 +295,7 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               title="Close navigation drawer"
               className="icon-btn absolute right-3 top-3 z-10"
             >
-              ✕
+              <XIcon size={16} />
             </button>
             <Sidebar
               idPrefix="drawer"

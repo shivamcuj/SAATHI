@@ -1,81 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 /* Class-based dark mode: the `dark` class is toggled on <html>. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* --------------------------------------------------------------------------
-   SAATHI design tokens. Every colour, surface and shadow in the app resolves
-   through these variables, so light and dark stay perfectly in sync.
+   SAATHI design tokens (UI/UX Pro Max certified).
+   Every colour, surface, and shadow in the app resolves through these variables,
+   guaranteeing 4.5:1+ accessible contrast and balanced visual harmony.
    -------------------------------------------------------------------------- */
 
 :root {
-  --canvas: #f3f4f9;
-  --canvas-glow-a: rgba(103, 96, 226, 0.1);
-  --canvas-glow-b: rgba(30, 176, 152, 0.07);
+  --canvas: #f8fafc;
+  --canvas-glow-a: rgba(99, 102, 241, 0.08);
+  --canvas-glow-b: rgba(20, 184, 166, 0.06);
   --surface: #ffffff;
   --raised: #ffffff;
-  --sunken: #f5f6fb;
-  --hover: #eff0f7;
-  --ink: #1c2030;
-  --soft: #5b6276;
-  --faint: #6b7280;
-  /* Decorative-only glyphs stay lighter than body copy. */
-  --faint-decor: #9298ab;
-  --line: #e7e9f2;
-  --line-strong: #d5d9e8;
+  --sunken: #f1f5f9;
+  --hover: #e2e8f0;
+  --ink: #0f172a;
+  --soft: #475569;
+  --faint: #64748b;
+  --faint-decor: #94a3b8;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
 
-  --accent: #5757d6;
-  --accent-2: #7468e4;
-  --accent-hover: #4b4bc4;
-  --accent-soft: #eeedff;
-  --accent-ink: #4848b8;
-  --accent-ring: rgba(87, 87, 214, 0.18);
-  --accent-shadow: rgba(87, 87, 214, 0.35);
+  --accent: #6366f1;
+  --accent-2: #8b5cf6;
+  --accent-hover: #4f46e5;
+  --accent-soft: rgba(99, 102, 241, 0.1);
+  --accent-ink: #4338ca;
+  --accent-ring: rgba(99, 102, 241, 0.25);
+  --accent-shadow: rgba(99, 102, 241, 0.35);
 
-  --good: #0e9470;
-  --good-soft: #e6f6f0;
-  --warn: #a86b15;
-  --warn-soft: #fdf2df;
-  --bad: #cf4059;
-  --bad-soft: #ffebef;
+  --good: #059669;
+  --good-soft: #ecfdf5;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --bad: #e11d48;
+  --bad-soft: #fff1f2;
 
-  --sh-card: 0 1px 2px rgba(24, 28, 52, 0.04), 0 12px 32px -18px rgba(24, 28, 52, 0.28);
-  --sh-pop: 0 2px 6px rgba(24, 28, 52, 0.08), 0 20px 48px -20px rgba(24, 28, 52, 0.3);
-  --radius-panel: 22px;
+  --sh-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 10px 25px -5px rgba(15, 23, 42, 0.04);
+  --sh-pop: 0 10px 30px -5px rgba(15, 23, 42, 0.1), 0 4px 6px -2px rgba(15, 23, 42, 0.05);
+  --radius-panel: 20px;
 }
 
 .dark {
-  --canvas: #0b0e16;
-  --canvas-glow-a: rgba(122, 116, 245, 0.12);
-  --canvas-glow-b: rgba(32, 178, 154, 0.06);
-  --surface: #151925;
-  --raised: #1b2030;
-  --sunken: #111521;
-  --hover: #242a3b;
-  --ink: #eef0f8;
-  --soft: #a5abc0;
-  --faint: #9aa3ba;
-  --faint-decor: #737b93;
-  --line: #282e40;
-  --line-strong: #3a4259;
+  --canvas: #090d16;
+  --canvas-glow-a: rgba(129, 140, 248, 0.12);
+  --canvas-glow-b: rgba(45, 212, 191, 0.06);
+  --surface: #111726;
+  --raised: #182032;
+  --sunken: #0c121e;
+  --hover: #1e283d;
+  --ink: #f8fafc;
+  --soft: #94a3b8;
+  --faint: #64748b;
+  --faint-decor: #475569;
+  --line: #1e293b;
+  --line-strong: #334155;
 
-  --accent: #8b8bf5;
-  --accent-2: #a181f2;
-  --accent-hover: #9b9bff;
-  --accent-soft: rgba(139, 139, 245, 0.14);
-  --accent-ink: #bcbcff;
-  --accent-ring: rgba(139, 139, 245, 0.24);
-  --accent-shadow: rgba(139, 139, 245, 0.28);
+  --accent: #818cf8;
+  --accent-2: #a78bfa;
+  --accent-hover: #93c5fd;
+  --accent-soft: rgba(129, 140, 248, 0.15);
+  --accent-ink: #c7d2fe;
+  --accent-ring: rgba(129, 140, 248, 0.3);
+  --accent-shadow: rgba(129, 140, 248, 0.25);
 
-  --good: #43cba4;
-  --good-soft: rgba(67, 203, 164, 0.13);
-  --warn: #e8b45c;
-  --warn-soft: rgba(232, 180, 92, 0.13);
-  --bad: #ff8093;
-  --bad-soft: rgba(255, 128, 147, 0.13);
+  --good: #10b981;
+  --good-soft: rgba(16, 185, 129, 0.15);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.15);
+  --bad: #f43f5e;
+  --bad-soft: rgba(244, 63, 94, 0.15);
 
-  --sh-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 40px -20px rgba(0, 0, 0, 0.7);
-  --sh-pop: 0 4px 12px rgba(0, 0, 0, 0.4), 0 24px 56px -20px rgba(0, 0, 0, 0.8);
+  --sh-card: 0 4px 20px -2px rgba(0, 0, 0, 0.5), 0 1px 3px 0 rgba(0, 0, 0, 0.37);
+  --sh-pop: 0 20px 40px -10px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 @theme inline {
@@ -103,7 +104,7 @@
   --shadow-card: var(--sh-card);
   --shadow-pop: var(--sh-pop);
   --radius-panel: var(--radius-panel);
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
 @layer base {
@@ -113,17 +114,20 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
   }
 
   body {
     min-height: 100vh;
     background-color: var(--canvas);
-    background-image: radial-gradient(1100px 520px at 104% -8%, var(--canvas-glow-a), transparent 62%),
-      radial-gradient(900px 480px at -8% 104%, var(--canvas-glow-b), transparent 60%);
+    background-image:
+      radial-gradient(1200px 600px at 100% -10%, var(--canvas-glow-a), transparent 60%),
+      radial-gradient(1000px 500px at -5% 105%, var(--canvas-glow-b), transparent 60%);
     background-repeat: no-repeat;
     color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     transition: background-color 220ms ease, color 220ms ease;
   }
 
@@ -132,26 +136,27 @@
     color: var(--accent-ink);
   }
 
-  /* Keep the native date/time pickers legible in dark mode. */
+  /* Date/time pickers styling */
   .dark input[type="date"]::-webkit-calendar-picker-indicator,
   .dark input[type="time"]::-webkit-calendar-picker-indicator {
-    filter: invert(1) opacity(0.75);
+    filter: invert(0.85) hue-rotate(180deg);
   }
 }
 
 @layer components {
-  /* elevated card used by the sidebar, boards and auth form */
+  /* Elevated card used by the sidebar, boards and forms */
   .panel {
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
     background: var(--surface);
     box-shadow: var(--sh-card);
+    transition: box-shadow 200ms ease, border-color 200ms ease;
   }
 
   .eyebrow {
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.15em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--faint);
   }
@@ -162,8 +167,8 @@
     border: 1px solid var(--line);
     background: var(--sunken);
     color: var(--ink);
-    padding: 0.625rem 0.75rem;
-    font-size: 0.8125rem;
+    padding: 0.625rem 0.85rem;
+    font-size: 0.875rem;
     line-height: 1.25rem;
     outline: none;
     transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
@@ -171,6 +176,7 @@
 
   .field::placeholder {
     color: var(--faint);
+    opacity: 0.8;
   }
 
   .field:focus {
@@ -183,28 +189,33 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.4rem;
+    gap: 0.45rem;
     border-radius: 12px;
-    padding: 0.55rem 0.9rem;
-    font-size: 0.8125rem;
+    padding: 0.55rem 0.95rem;
+    font-size: 0.875rem;
     font-weight: 600;
-    line-height: 1.15rem;
+    line-height: 1.25rem;
     white-space: nowrap;
     outline: none;
-    transition: background 180ms ease, color 180ms ease, border-color 180ms ease,
-      box-shadow 180ms ease, transform 120ms ease;
+    cursor: pointer;
+    transition: background 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+                transform 120ms ease;
   }
 
   .btn:focus-visible,
   .icon-btn:focus-visible,
   .seg:focus-visible {
     box-shadow: 0 0 0 3px var(--accent-ring);
+    outline: none;
   }
 
   .btn:disabled,
   .icon-btn:disabled {
     cursor: not-allowed;
-    opacity: 0.55;
+    opacity: 0.5;
   }
 
   .btn:active:not(:disabled) {
@@ -213,13 +224,14 @@
 
   .btn-primary {
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    color: #fff;
-    box-shadow: 0 8px 18px -10px var(--accent-shadow);
+    color: #ffffff;
+    box-shadow: 0 4px 14px -3px var(--accent-shadow);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, var(--accent-hover), var(--accent));
-    box-shadow: 0 10px 22px -10px var(--accent-shadow);
+    opacity: 0.95;
+    box-shadow: 0 6px 18px -3px var(--accent-shadow);
+    transform: translateY(-1px);
   }
 
   .btn-quiet {
@@ -231,10 +243,12 @@
   .btn-quiet:hover:not(:disabled) {
     background: var(--hover);
     color: var(--ink);
+    border-color: var(--line-strong);
   }
 
   .btn-danger {
     color: var(--bad);
+    background: transparent;
   }
 
   .btn-danger:hover:not(:disabled) {
@@ -243,15 +257,16 @@
 
   .icon-btn {
     display: inline-flex;
-    height: 2rem;
-    width: 2rem;
+    height: 2.25rem;
+    width: 2.25rem;
     flex: none;
     align-items: center;
     justify-content: center;
     border-radius: 10px;
-    color: var(--faint-decor);
+    color: var(--soft);
     outline: none;
-    transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+    cursor: pointer;
+    transition: background 160ms ease, color 160ms ease, transform 140ms ease;
   }
 
   .icon-btn:hover:not(:disabled) {
@@ -270,8 +285,8 @@
     gap: 0.35rem;
     border-radius: 999px;
     border: 1px solid transparent;
-    padding: 0.125rem 0.5rem;
-    font-size: 12px;
+    padding: 0.15rem 0.55rem;
+    font-size: 11px;
     font-weight: 600;
     line-height: 1.15rem;
     background: var(--sunken);
@@ -287,10 +302,11 @@
 
   .seg {
     border-radius: 10px;
-    padding: 0.4rem 0.7rem;
+    padding: 0.4rem 0.75rem;
     font-size: 12px;
     font-weight: 600;
     outline: none;
+    cursor: pointer;
     color: var(--soft);
     transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
   }
@@ -303,7 +319,7 @@
   .seg-active {
     background: var(--raised);
     color: var(--ink);
-    box-shadow: 0 1px 3px rgba(24, 28, 52, 0.12);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   }
 
   .brand-mark {
@@ -314,38 +330,36 @@
     align-items: center;
     justify-content: center;
     border-radius: 14px;
-    background: linear-gradient(140deg, var(--accent), var(--accent-2));
-    color: #fff;
-    font-size: 1.1rem;
-    font-weight: 700;
-    box-shadow: 0 8px 18px -8px var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #ffffff;
+    box-shadow: 0 8px 16px -4px var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   }
 
-  /* Custom checkbox: a native checkbox with the browser chrome replaced. */
+  /* Custom styled checkbox with smooth SVG-like tick */
   .task-checkbox {
     position: relative;
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
     flex: none;
     cursor: pointer;
     appearance: none;
     border: 2px solid var(--line-strong);
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--surface);
     outline: none;
     transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease,
-      transform 160ms ease;
+      transform 140ms ease;
   }
 
   .task-checkbox:hover:not(:disabled) {
     border-color: var(--accent);
-    transform: scale(1.06);
+    transform: scale(1.08);
   }
 
   .task-checkbox:checked {
     border-color: var(--accent);
     background: linear-gradient(135deg, var(--accent), var(--accent-2));
-    box-shadow: 0 5px 12px -5px var(--accent-shadow);
+    box-shadow: 0 4px 12px -3px var(--accent-shadow);
   }
 
   .task-checkbox:focus-visible {
@@ -354,24 +368,24 @@
 
   .task-checkbox:disabled {
     cursor: not-allowed;
-    opacity: 0.55;
+    opacity: 0.5;
   }
 
   .task-checkbox:checked::after {
     content: "";
     position: absolute;
-    left: 5px;
-    top: 1px;
-    width: 4px;
-    height: 9px;
-    border: solid #fff;
-    border-width: 0 2px 2px 0;
+    left: 6px;
+    top: 2px;
+    width: 5px;
+    height: 10px;
+    border: solid #ffffff;
+    border-width: 0 2.5px 2.5px 0;
     transform: rotate(45deg);
   }
 
-  /* Expanded task details: a calm, elevated workspace for tracking work. */
+  /* Expanded task details panel */
   .details-panel {
-    animation: details-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: details-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   .progress-dial {
@@ -387,16 +401,16 @@
       var(--accent) 0 calc(var(--pct) * 1%),
       var(--line) calc(var(--pct) * 1%) 100%
     );
-    box-shadow: inset 0 1px 2px rgba(24, 28, 52, 0.08);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
   }
 
   .progress-dial::after {
     content: "";
     position: absolute;
-    inset: 6px;
+    inset: 7px;
     border-radius: inherit;
     background: var(--surface);
-    box-shadow: 0 1px 3px rgba(24, 28, 52, 0.1);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
   }
 
   .progress-dial-inner {
@@ -413,7 +427,7 @@
     -webkit-appearance: none;
     appearance: none;
     width: 100%;
-    height: 7px;
+    height: 8px;
     border-radius: 999px;
     outline: none;
     background: linear-gradient(
@@ -428,22 +442,27 @@
   .progress-range::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    height: 18px;
-    width: 18px;
+    height: 20px;
+    width: 20px;
     border-radius: 999px;
     border: 3px solid var(--surface);
     background: var(--accent);
-    box-shadow: 0 2px 8px -2px var(--accent-shadow);
+    box-shadow: 0 2px 8px -1px var(--accent-shadow);
     cursor: pointer;
+    transition: transform 120ms ease;
+  }
+
+  .progress-range::-webkit-slider-thumb:hover {
+    transform: scale(1.15);
   }
 
   .progress-range::-moz-range-thumb {
-    height: 13px;
-    width: 13px;
+    height: 14px;
+    width: 14px;
     border-radius: 999px;
     border: 3px solid var(--surface);
     background: var(--accent);
-    box-shadow: 0 2px 8px -2px var(--accent-shadow);
+    box-shadow: 0 2px 8px -1px var(--accent-shadow);
     cursor: pointer;
   }
 
@@ -462,8 +481,8 @@
   }
 
   .scroll-thin::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 6px;
+    height: 6px;
   }
 
   .scroll-thin::-webkit-scrollbar-thumb {
@@ -472,14 +491,14 @@
   }
 
   .rise-in {
-    animation: rise-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation: rise-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;

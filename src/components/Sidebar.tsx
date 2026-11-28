@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Team, WorkspaceView } from '../types'
+import { CheckIcon, PlusIcon, StarIcon, UsersIcon } from './icons'
 
 interface SidebarProps {
   teams: Team[]
@@ -17,8 +18,8 @@ interface SidebarProps {
 }
 
 const navBase =
-  'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30'
-const navActive = 'bg-accent-soft text-accent-ink ring-1 ring-accent/20'
+  'group relative flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-[13px] font-medium transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30'
+const navActive = 'bg-accent-soft text-accent-ink font-semibold shadow-xs ring-1 ring-accent/20'
 const navIdle = 'text-soft hover:bg-hover hover:text-ink'
 
 function initial(email: string): string {
@@ -66,20 +67,29 @@ export function Sidebar({
   }
 
   return (
-    <div className="flex h-full flex-col gap-7 p-5">
+    <div className="flex h-full flex-col gap-6 p-5">
+      {/* Brand Header */}
       <div className="flex items-center gap-3 px-1">
-        <span aria-hidden="true" className="brand-mark">
-          ✓
+        <span aria-hidden="true" className="brand-mark shadow-md">
+          <CheckIcon size={20} className="text-white" />
         </span>
         <div className="min-w-0">
-          <p className="text-[15px] font-bold leading-tight tracking-tight">SAATHI</p>
-          <p className="eyebrow mt-0.5">To-Do, together</p>
+          <div className="flex items-center gap-2">
+            <p className="text-[16px] font-extrabold leading-tight tracking-tight text-ink">SAATHI</p>
+            <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-accent-ink">
+              v1.0
+            </span>
+          </div>
+          <p className="eyebrow mt-0.5 text-[10px]">To-Do, together</p>
         </div>
       </div>
 
-      <nav aria-label="Workspaces" className="scroll-thin flex-1 space-y-6 overflow-y-auto">
+      {/* Navigation Sections */}
+      <nav aria-label="Workspaces" className="scroll-thin flex-1 space-y-6 overflow-y-auto pr-1">
         <div>
-          <p className="eyebrow mb-2 px-3">Workspace</p>
+          <div className="mb-2 flex items-center justify-between px-3">
+            <p className="eyebrow">Workspace</p>
+          </div>
           <button
             type="button"
             onClick={() => select({ kind: 'personal' })}
@@ -88,11 +98,18 @@ export function Sidebar({
           >
             <span
               aria-hidden="true"
-              className="flex h-6 w-6 flex-none items-center justify-center rounded-lg bg-accent-soft text-[11px] font-bold text-accent-ink"
+              className={`flex h-7 w-7 flex-none items-center justify-center rounded-lg transition-colors ${
+                view.kind === 'personal'
+                  ? 'bg-accent text-white shadow-xs'
+                  : 'bg-sunken text-soft group-hover:text-ink'
+              }`}
             >
-              ✓
+              <CheckIcon size={14} />
             </span>
             <span className="truncate">My tasks</span>
+            {view.kind === 'personal' && (
+              <span className="ml-auto h-2 w-2 rounded-full bg-accent" />
+            )}
           </button>
         </div>
 
@@ -107,22 +124,25 @@ export function Sidebar({
               }}
               aria-label="New team"
               title="New team"
-              className="icon-btn h-6 w-6 rounded-lg text-[15px] leading-none"
+              className="icon-btn h-6 w-6 rounded-lg text-soft transition-colors hover:bg-hover hover:text-ink"
             >
-              +
+              <PlusIcon size={14} />
             </button>
           </div>
 
           {loading && (
-            <p role="status" className="px-3 py-1 text-xs text-soft">
+            <div className="flex items-center gap-2 px-3 py-2 text-xs text-soft">
+              <span className="h-1.5 w-1.5 animate-ping rounded-full bg-accent" />
               Loading teams…
-            </p>
+            </div>
           )}
 
           {!loading && teams.length === 0 && (
-            <p className="px-3 py-1 text-xs leading-relaxed text-soft">
-              No teams yet. Create one to share a board.
-            </p>
+            <div className="rounded-xl border border-dashed border-line p-3 text-center">
+              <UsersIcon size={20} className="mx-auto mb-1.5 text-faint" />
+              <p className="text-xs font-medium text-soft">No teams yet</p>
+              <p className="mt-0.5 text-[11px] text-faint">Create one to collaborate with others.</p>
+            </div>
           )}
 
           <div className="space-y-1">
@@ -139,17 +159,26 @@ export function Sidebar({
                 >
                   <span
                     aria-hidden="true"
-                    className="h-2 w-2 flex-none rounded-full bg-gradient-to-br from-accent to-accent-2"
-                  />
+                    className={`flex h-7 w-7 flex-none items-center justify-center rounded-lg font-bold text-xs transition-colors ${
+                      active
+                        ? 'bg-gradient-to-br from-accent to-accent-2 text-white shadow-xs'
+                        : 'bg-sunken text-soft group-hover:bg-hover group-hover:text-ink'
+                    }`}
+                  >
+                    {team.name.charAt(0).toUpperCase()}
+                  </span>
                   <span className="min-w-0 flex-1 truncate">{team.name}</span>
                   {team.role === 'owner' && (
                     <span
                       aria-label="You are the host"
                       title="You are the host"
-                      className="text-xs text-accent"
+                      className="text-amber-500"
                     >
-                      ★
+                      <StarIcon size={13} />
                     </span>
+                  )}
+                  {active && (
+                    <span className="ml-1 h-2 w-2 rounded-full bg-accent" />
                   )}
                 </button>
               )
@@ -157,7 +186,7 @@ export function Sidebar({
           </div>
 
           {creating && (
-            <form onSubmit={handleCreate} className="mt-3 rounded-xl bg-sunken p-2.5">
+            <form onSubmit={handleCreate} className="mt-3 rounded-xl border border-line bg-sunken p-3 shadow-xs">
               <label className="sr-only" htmlFor={teamNameId}>
                 Team name
               </label>
@@ -166,32 +195,33 @@ export function Sidebar({
                 type="text"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="Team name"
+                placeholder="e.g. Design Team, Sprint 4"
                 maxLength={60}
-                className="field text-xs"
+                autoFocus
+                className="field text-xs py-2"
               />
               {createError && (
                 <p role="alert" className="mt-1.5 text-xs font-medium text-bad">
                   {createError}
                 </p>
               )}
-              <div className="mt-2 flex gap-1.5">
-                <button
-                  type="submit"
-                  disabled={saving || !name.trim()}
-                  className="btn btn-primary px-3 py-1.5 text-xs"
-                >
-                  {saving ? 'Creating…' : 'Create'}
-                </button>
+              <div className="mt-2.5 flex items-center justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
                     setCreating(false)
                     setCreateError(null)
                   }}
-                  className="btn btn-quiet px-3 py-1.5 text-xs"
+                  className="btn btn-quiet px-2.5 py-1 text-xs"
                 >
                   Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || !name.trim()}
+                  className="btn btn-primary px-3 py-1 text-xs"
+                >
+                  {saving ? 'Creating…' : 'Create Team'}
                 </button>
               </div>
             </form>
@@ -205,16 +235,23 @@ export function Sidebar({
         </div>
       </nav>
 
-      <div className="flex items-center gap-2.5 border-t border-line pt-4">
-        <span
-          aria-hidden="true"
-          className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-hover text-xs font-bold text-soft"
-        >
-          {initial(email)}
-        </span>
-        <div className="min-w-0">
-          <p className="eyebrow">Signed in as</p>
-          <p className="truncate text-xs font-medium text-soft" title={email}>
+      {/* User Status Bar */}
+      <div className="flex items-center gap-3 border-t border-line pt-4">
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent-ink"
+          >
+            {initial(email)}
+          </span>
+          <span
+            aria-hidden="true"
+            className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-good"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="eyebrow text-[10px]">Signed in as</p>
+          <p className="truncate text-xs font-medium text-ink" title={email}>
             {email}
           </p>
         </div>

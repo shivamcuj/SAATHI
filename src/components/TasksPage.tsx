@@ -21,6 +21,7 @@ import { AssignedTasksPanel } from './AssignedTasksPanel'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
+import { AlertCircleIcon, AlertTriangleIcon, CheckCircleIcon, SparklesIcon } from './icons'
 
 interface TasksPageProps {
   /** Opens one of the assigned team boards through Workspace's flush guard. */
@@ -70,21 +71,25 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
 
   if (loading) {
     return (
-      <main className="panel px-6 py-16 text-center text-sm text-soft">
-        <span className="mb-3 block text-2xl" aria-hidden="true">
-          ✦
-        </span>
-        Loading your tasks…
+      <main className="panel px-6 py-20 text-center shadow-card">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
+          <SparklesIcon size={22} />
+        </div>
+        <p className="text-sm font-semibold text-ink">Loading your tasks…</p>
+        <p className="mt-1 text-xs text-soft">Syncing with your encrypted workspace.</p>
       </main>
     )
   }
 
   if (loadError) {
     return (
-      <main className="panel border-bad/30 px-6 py-12 text-center">
-        <h2 className="text-lg font-semibold">Could not load your tasks</h2>
-        <p className="mt-1 text-sm text-soft">{loadError}</p>
-        <button type="button" onClick={() => void reload()} className="btn btn-primary mt-4">
+      <main className="panel border-bad/30 p-8 text-center shadow-card">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-bad-soft text-bad">
+          <AlertCircleIcon size={24} />
+        </div>
+        <h2 className="text-base font-bold text-ink">Could not load your tasks</h2>
+        <p className="mt-1 text-xs text-soft">{loadError}</p>
+        <button type="button" onClick={() => void reload()} className="btn btn-primary mt-4 text-xs">
           Try again
         </button>
       </main>
@@ -97,26 +102,32 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         <section
           role="alert"
           aria-label="Task list changed elsewhere"
-          className="panel mb-4 border-warn/30 bg-warn-soft px-4 py-3"
+          className="panel mb-4 border-warn/30 bg-warn-soft p-4 shadow-2xs"
         >
-          <p className="text-xs font-semibold text-warn">
-            Your task list changed in another tab or session.
-          </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-soft">
-            Reload the latest version, or keep your changes and save them over it later.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={acceptRemote} className="btn btn-primary px-3 py-1.5 text-xs">
-              Reload latest
-            </button>
-            <button type="button" onClick={dismissConflict} className="btn btn-quiet px-3 py-1.5 text-xs">
-              Keep my changes
-            </button>
+          <div className="flex items-start gap-2.5">
+            <AlertTriangleIcon size={18} className="text-warn flex-none mt-0.5" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-warn">
+                Task list updated in another session or window.
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-soft">
+                Reload the latest version, or keep your local changes and overwrite later.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={acceptRemote} className="btn btn-primary px-3 py-1.5 text-xs">
+                  Reload latest
+                </button>
+                <button type="button" onClick={dismissConflict} className="btn btn-quiet px-3 py-1.5 text-xs">
+                  Keep my changes
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       )}
 
-      <main className="panel rise-in overflow-hidden">
+      {/* Main Elevated Tasks Panel */}
+      <main className="panel rise-in overflow-hidden shadow-card">
         <AddTaskForm onAdd={handleAdd} />
         <Toolbar
           filter={filter}
@@ -149,25 +160,30 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         />
       </main>
 
+      {/* Sync Status Footer */}
       <div className="mt-4 text-center">
-        <p className="flex items-center justify-center gap-1.5 text-xs text-faint">
+        <p className="flex items-center justify-center gap-2 text-xs text-faint">
           <span
             aria-hidden="true"
             className={
-              'h-1.5 w-1.5 rounded-full ' +
-              (saveState === 'error' ? 'bg-bad' : saveState === 'saving' ? 'bg-warn' : 'bg-good')
+              'h-2 w-2 rounded-full ' +
+              (saveState === 'error' ? 'bg-bad' : saveState === 'saving' ? 'bg-amber-500 animate-pulse' : 'bg-good')
             }
           />
-          {saveState === 'saving' && 'Saving…'}
-          {saveState === 'idle' && 'Saved automatically to your account.'}
-          {saveState === 'saved' && 'Saved automatically to your account.'}
+          {saveState === 'saving' && <span>Saving changes…</span>}
+          {(saveState === 'idle' || saveState === 'saved') && (
+            <span className="flex items-center gap-1 font-medium">
+              <CheckCircleIcon size={12} className="text-good" />
+              <span>Saved automatically to your account</span>
+            </span>
+          )}
           {saveState === 'error' && (
             <>
-              <span className="font-medium text-bad">Could not save changes.</span>{' '}
+              <span className="font-semibold text-bad">Could not save changes.</span>
               <button
                 type="button"
                 onClick={() => void retrySave()}
-                className="font-semibold text-accent underline-offset-2 hover:underline"
+                className="font-bold text-accent underline underline-offset-2 hover:text-accent-hover"
                 title={saveError ?? undefined}
               >
                 Retry
@@ -182,6 +198,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         )}
       </div>
 
+      {/* Cross-Team Assigned Tasks Panel */}
       <AssignedTasksPanel
         tasks={assigned.tasks}
         loading={assigned.loading}
