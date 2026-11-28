@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AssigneeOption, Priority } from '../types'
 import { PRIORITIES, PRIORITY_META } from '../lib/priority'
+import { getTagColor } from '../lib/tasks'
 import { DeadlineFields } from './DeadlineFields'
-import { AlertCircleIcon, PlusIcon, UsersIcon } from './icons'
+import { AlertCircleIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -12,6 +13,7 @@ interface AddTaskFormProps {
     dueDate: string | null,
     dueTime: string | null,
     assigneeId?: string,
+    tags?: string[],
   ) => Promise<boolean>
   /** Shown to hosts so a new team task can go straight to a teammate. */
   assignees?: AssigneeOption[]
@@ -24,6 +26,8 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
   const [dueDate, setDueDate] = useState('')
   const [dueTime, setDueTime] = useState('')
   const [assigneeId, setAssigneeId] = useState(defaultAssigneeId ?? '')
+  const [tags, setTags] = useState<string[]>([])
+  const [tagInput, setTagInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const textRef = useRef<HTMLInputElement>(null)
@@ -43,7 +47,19 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
     setAddError(null)
     setSubmitting(true)
     try {
-      const saved = await onAdd(text, priority, dueDate || null, dueTime || null, assigneeId || undefined)
+      const pendingTag = tagInput.trim().replace(/^#/, '').slice(0, 30)
+      const allTags = [...tags]
+      if (pendingTag && !allTags.some((t) => t.toLowerCase() === pendingTag.toLowerCase()) && allTags.length < 15) {
+        allTags.push(pendingTag)
+      }
+      const saved = await onAdd(
+        text,
+        priority,
+        dueDate || null,
+        dueTime || null,
+        assigneeId || undefined,
+        allTags.length > 0 ? allTags : undefined,
+      )
       if (!saved) {
         setAddError('Could not add this task. Check your connection and try again.')
         textRef.current?.focus()
@@ -53,6 +69,8 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
       setPriority('medium')
       setDueDate('')
       setDueTime('')
+      setTags([])
+      setTagInput('')
       textRef.current?.focus()
     } catch {
       setAddError('Could not add this task. Check your connection and try again.')
@@ -151,6 +169,54 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
             </select>
           </label>
         )}
+
+        {/* Tags Input */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs">
+          <TagIcon size={12} className="text-faint flex-none" />
+          <div className="flex flex-wrap items-center gap-1">
+            {tags.map((tag) => {
+              const color = getTagColor(tag)
+              return (
+                <span
+                  key={tag}
+                  className={`chip gap-1 ${color.badge} text-[10px] py-0 px-1.5 font-medium`}
+                >
+                  <span>#{tag}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTags((prev) => prev.filter((t) => t !== tag))}
+                    className="cursor-pointer hover:opacity-75"
+                    aria-label={`Remove tag ${tag}`}
+                  >
+                    ✕
+                  </button>
+                </span>
+              )
+            })}
+            <input
+              type="text"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault()
+                  const trimmed = tagInput.trim().replace(/^#/, '').slice(0, 30)
+                  if (
+                    trimmed &&
+                    !tags.some((t) => t.toLowerCase() === trimmed.toLowerCase()) &&
+                    tags.length < 15
+                  ) {
+                    setTags((prev) => [...prev, trimmed])
+                    setTagInput('')
+                  }
+                }
+              }}
+              placeholder={tags.length === 0 ? '+ Tags (press Enter)' : '+ tag'}
+              maxLength={30}
+              className="min-w-20 max-w-28 bg-transparent text-xs font-medium text-ink outline-none placeholder:text-faint"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Deadline Accordion / Box */}

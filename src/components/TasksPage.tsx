@@ -10,9 +10,11 @@ import {
   createTask,
   deleteTask,
   filterTasks,
+  getAllTags,
   setTaskDeadline,
   setTaskNotes,
   setTaskProgress,
+  setTaskTags,
   sortTasks,
   toggleTask,
   updateTaskText,
@@ -48,23 +50,34 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
   const [filter, setFilter] = useState<Filter>('all')
   const [sortBy, setSortBy] = useState<SortBy>('created')
   const [query, setQuery] = useState('')
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const now = useNow()
 
+  const availableTags = useMemo(() => getAllTags(tasks), [tasks])
+
   const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(tasks, filter, query, now), sortBy),
-    [tasks, filter, query, sortBy, now],
+    () => sortTasks(filterTasks(tasks, filter, query, now, selectedTag), sortBy),
+    [tasks, filter, query, sortBy, now, selectedTag],
   )
 
   const counts = useMemo(() => countTasks(tasks, now), [tasks, now])
-  const emptyReason = query.trim() ? 'query' : filter !== 'all' ? 'filter' : undefined
+  const emptyReason = query.trim()
+    ? 'query'
+    : selectedTag
+      ? 'filter'
+      : filter !== 'all'
+        ? 'filter'
+        : undefined
 
   async function handleAdd(
     text: string,
     priority: Priority,
     dueDate: string | null,
     dueTime: string | null,
+    _assigneeId?: string,
+    tags?: string[],
   ): Promise<boolean> {
-    const task = createTask(text, priority, dueDate, dueTime)
+    const task = createTask(text, priority, dueDate, dueTime, tags)
     if (!task) return false
     setTasks((current) => [...current, task])
     return true
@@ -138,6 +151,9 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           sortBy={sortBy}
           onSortChange={setSortBy}
           counts={counts}
+          availableTags={availableTags}
+          selectedTag={selectedTag}
+          onTagSelect={setSelectedTag}
         />
         <TaskList
           tasks={visibleTasks}
@@ -162,6 +178,8 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
               }),
             )
           }}
+          onTags={(id, tags) => setTasks((current) => setTaskTags(current, id, tags))}
+          onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
         />
         <StatusBar
           total={tasks.length}

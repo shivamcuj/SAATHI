@@ -31,6 +31,8 @@ export interface Task {
   notes: string
   /** Structured checklist items linked to progress. */
   subtasks?: Subtask[]
+  /** Multi-dimensional tags / color-coded labels. */
+  tags?: string[]
   createdAt: number
 }
 

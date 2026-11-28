@@ -38,6 +38,7 @@ const TEAM_TASK_CREATE_KEYS = new Set([
   'dueAt',
   'dueTimeZone',
   'subtasks',
+  'tags',
 ])
 const TEAM_TASK_PATCH_KEYS = new Set([...TEAM_TASK_CREATE_KEYS, 'done'])
 
@@ -266,6 +267,39 @@ function validateSubtasks(value, label = 'Subtasks') {
   return value.map((item, index) => validateSubtask(item, index, label))
 }
 
+const MAX_TAG_LENGTH = 30
+const MAX_TAGS_PER_TASK = 15
+
+function validateTag(value, label = 'Tag') {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw httpError(422, `${label} must be a non-empty string`)
+  }
+  const tag = value.trim()
+  if (tag.length > MAX_TAG_LENGTH) {
+    throw httpError(422, `${label} must be ${MAX_TAG_LENGTH} characters or fewer`)
+  }
+  return tag
+}
+
+function validateTags(value, label = 'Tags') {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) throw httpError(422, `${label} must be an array`)
+  if (value.length > MAX_TAGS_PER_TASK) {
+    throw httpError(422, `${label} cannot exceed ${MAX_TAGS_PER_TASK} tags`)
+  }
+  const unique = []
+  const seen = new Set()
+  for (let i = 0; i < value.length; i++) {
+    const tag = validateTag(value[i], `${label} item ${i + 1}`)
+    const key = tag.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      unique.push(tag)
+    }
+  }
+  return unique
+}
+
 /** Strictly validates a personal task and returns its canonical stored shape. */
 function validatePersonalTask(raw, index) {
   const label = `Task ${index + 1}`
@@ -299,6 +333,8 @@ function validatePersonalTask(raw, index) {
   if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
   const subtasks = validateSubtasks(raw.subtasks, `${label} subtasks`)
   if (subtasks !== undefined) task.subtasks = subtasks
+  const tags = validateTags(raw.tags, `${label} tags`)
+  if (tags !== undefined) task.tags = tags
   return task
 }
 
@@ -512,6 +548,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
       const subtasks = validateSubtasks(body.subtasks, 'Subtasks')
       if (subtasks !== undefined) next.subtasks = subtasks
       else delete next.subtasks
+    }
+    if (body.tags !== undefined) {
+      const tags = validateTags(body.tags, 'Tags')
+      if (tags !== undefined) next.tags = tags
+      else delete next.tags
     }
 
     const clearingDueDate = body.dueDate === null
@@ -1061,6 +1102,8 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           if (dueTimeZone !== undefined) task.dueTimeZone = dueTimeZone
           const subtasks = validateSubtasks(body.subtasks, 'Subtasks')
           if (subtasks !== undefined) task.subtasks = subtasks
+          const tags = validateTags(body.tags, 'Tags')
+          if (tags !== undefined) task.tags = tags
 
           tasks.push(task)
           db.teamTasks[team.id] = tasks

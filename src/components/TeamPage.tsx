@@ -17,6 +17,7 @@ import {
   countTasks,
   filterTasks,
   formatDateTime,
+  getAllTags,
   normalizeDeadline,
   sortTasks,
 } from '../lib/tasks'
@@ -72,6 +73,7 @@ export function TeamPage({
   const [filter, setFilter] = useState<Filter>('all')
   const [sortBy, setSortBy] = useState<SortBy>('created')
   const [query, setQuery] = useState('')
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [assigneeFilter, setAssigneeFilter] = useState('all')
 
   const [inviteEmail, setInviteEmail] = useState('')
@@ -115,9 +117,11 @@ export function TeamPage({
     [board.tasks, assigneeFilter],
   )
 
+  const availableTags = useMemo(() => getAllTags(scopedTasks), [scopedTasks])
+
   const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(scopedTasks, filter, query), sortBy),
-    [scopedTasks, filter, query, sortBy],
+    () => sortTasks(filterTasks(scopedTasks, filter, query, new Date(), selectedTag), sortBy),
+    [scopedTasks, filter, query, sortBy, selectedTag],
   )
   const counts = useMemo(() => countTasks(scopedTasks), [scopedTasks])
 
@@ -127,6 +131,7 @@ export function TeamPage({
     dueDate: string | null,
     dueTime: string | null,
     assigneeId?: string,
+    tags?: string[],
   ): Promise<boolean> {
     return board.addTask({
       text,
@@ -134,6 +139,7 @@ export function TeamPage({
       dueDate,
       dueTime,
       assigneeId: assigneeId ?? userId,
+      tags,
     })
   }
 
@@ -531,6 +537,9 @@ export function TeamPage({
             sortBy={sortBy}
             onSortChange={setSortBy}
             counts={counts}
+            availableTags={availableTags}
+            selectedTag={selectedTag}
+            onTagSelect={setSelectedTag}
           />
 
           <TaskList
@@ -540,7 +549,11 @@ export function TeamPage({
             hasAnyTask={board.tasks.length > 0}
             issueFor={(task: Task) => board.issues[task.id] ?? null}
             emptyReason={
-              assigneeFilter !== 'all' && visibleTasks.length === 0 ? 'assignee' : undefined
+              assigneeFilter !== 'all' && visibleTasks.length === 0
+                ? 'assignee'
+                : selectedTag
+                  ? 'filter'
+                  : undefined
             }
             onToggle={(id) => {
               const task = board.tasks.find((entry) => entry.id === id)
@@ -555,6 +568,8 @@ export function TeamPage({
               const { progress, done } = calculateSubtaskProgress(subtasks)
               board.updateTask(id, { subtasks, progress, done })
             }}
+            onTags={(id, tags) => board.updateTask(id, { tags })}
+            onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}
             canTrackFor={canTrack}

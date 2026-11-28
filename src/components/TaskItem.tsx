@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatDueDate,
   formatFullDate,
+  getTagColor,
   isDueToday,
   isOverdue,
   newId,
@@ -22,6 +23,7 @@ import {
   FileTextIcon,
   PlusIcon,
   SparklesIcon,
+  TagIcon,
   TrashIcon,
 } from './icons'
 
@@ -36,6 +38,10 @@ interface TaskItemProps {
   onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
   /** Updates subtasks on the task. */
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
+  /** Updates tags on the task. */
+  onTags?: (id: string, tags: string[]) => void
+  /** Triggered when clicking a tag chip in the task row to filter by that tag. */
+  onTagClick?: (tag: string) => void
   /** Text/delete controls are limited to the assignee and host. */
   readOnly?: boolean
   /** Completion and progress are open to every team member. Defaults to editable. */
@@ -76,6 +82,8 @@ export function TaskItem({
   onNotes,
   onDeadline,
   onSubtasks,
+  onTags,
+  onTagClick,
   readOnly = false,
   canTrack = true,
   meta,
@@ -89,8 +97,10 @@ export function TaskItem({
   const [draftDate, setDraftDate] = useState(task.dueDate ?? '')
   const [draftTime, setDraftTime] = useState(task.dueTime ?? '')
   const [newSubtaskText, setNewSubtaskText] = useState('')
+  const [newTagText, setNewTagText] = useState('')
 
   const subtasks = task.subtasks ?? []
+  const tags = task.tags ?? []
   const now = useNow()
   const editRef = useRef<HTMLInputElement>(null)
   const notesId = useId()
@@ -151,6 +161,24 @@ export function TaskItem({
       const { progress: nextProgress } = calculateSubtaskProgress(nextSubtasks)
       onProgress(task.id, nextProgress)
     }
+  }
+
+  function handleAddTag(e: FormEvent) {
+    e.preventDefault()
+    const trimmed = newTagText.trim().replace(/^#/, '').slice(0, 30)
+    if (!trimmed) return
+    if (tags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+      setNewTagText('')
+      return
+    }
+    const nextTags = [...tags, trimmed]
+    setNewTagText('')
+    onTags?.(task.id, nextTags)
+  }
+
+  function handleRemoveTag(tagToRemove: string) {
+    const nextTags = tags.filter((t) => t.toLowerCase() !== tagToRemove.toLowerCase())
+    onTags?.(task.id, nextTags)
   }
 
   function startEditing() {
@@ -229,13 +257,37 @@ export function TaskItem({
             </button>
           )}
 
-          {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || subtasks.length > 0 || meta) && (
+          {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || subtasks.length > 0 || tags.length > 0 || meta) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {priorityKey !== 'medium' && (
                 <span className={`chip ${priority.badge} shadow-2xs`}>
                   <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${priority.dot}`} />
                   {priority.label}
                 </span>
+              )}
+
+              {tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {tags.map((tag) => {
+                    const color = getTagColor(tag)
+                    return (
+                      <span
+                        key={tag}
+                        onClick={(e) => {
+                          if (onTagClick) {
+                            e.stopPropagation()
+                            onTagClick(tag)
+                          }
+                        }}
+                        title={`Tag: ${tag}${onTagClick ? ' (click to filter)' : ''}`}
+                        className={`chip gap-1 ${color.badge} ${onTagClick ? 'cursor-pointer hover:opacity-80' : ''} shadow-2xs font-medium text-[11px]`}
+                      >
+                        <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${color.dot}`} />
+                        <span>#{tag}</span>
+                      </span>
+                    )
+                  })}
+                </div>
               )}
 
               {subtasks.length > 0 && (
@@ -560,6 +612,66 @@ export function TaskItem({
                   >
                     <PlusIcon size={12} />
                     <span>Add</span>
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {/* Tags & Labels Section */}
+            <div className="mt-5 border-t border-line pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="eyebrow flex items-center gap-1.5 text-[10px]">
+                  <TagIcon size={12} className="text-soft" />
+                  <span>Tags &amp; Labels</span>
+                </div>
+                <span className="text-xs text-faint">{tags.length}/15</span>
+              </div>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                {tags.length === 0 && (
+                  <span className="text-xs text-faint italic">No tags assigned</span>
+                )}
+                {tags.map((tag) => {
+                  const color = getTagColor(tag)
+                  return (
+                    <span
+                      key={tag}
+                      className={`chip gap-1.5 ${color.badge} font-medium text-xs py-1 px-2.5 shadow-2xs`}
+                    >
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${color.dot}`} />
+                      <span>#{tag}</span>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(tag)}
+                          className="ml-0.5 hover:opacity-70 cursor-pointer text-[10px]"
+                          aria-label={`Remove tag ${tag}`}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </span>
+                  )
+                })}
+              </div>
+
+              {!readOnly && tags.length < 15 && (
+                <form onSubmit={handleAddTag} className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newTagText}
+                    onChange={(e) => setNewTagText(e.target.value)}
+                    placeholder="+ Add tag (e.g. Bug, Feature, Urgent)…"
+                    maxLength={30}
+                    className="field py-1.5 px-3 text-xs flex-1 max-w-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newTagText.trim()}
+                    className="btn btn-quiet py-1.5 px-3 text-xs cursor-pointer"
+                  >
+                    <PlusIcon size={12} />
+                    <span>Add tag</span>
                   </button>
                 </form>
               )}

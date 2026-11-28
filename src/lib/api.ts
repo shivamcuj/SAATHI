@@ -295,6 +295,7 @@ export interface TeamTaskInput {
   dueTime?: string | null
   assigneeId?: string
   subtasks?: Subtask[]
+  tags?: string[]
 }
 
 export interface TeamTaskPatch {
@@ -308,6 +309,7 @@ export interface TeamTaskPatch {
   notes?: string
   assigneeId?: string
   subtasks?: Subtask[]
+  tags?: string[]
   done?: boolean
 }
 

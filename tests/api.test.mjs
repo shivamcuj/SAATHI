@@ -288,3 +288,66 @@ describe('assigned tasks across teams', () => {
     expect(hostView.json.tasks.map((task) => task.id)).not.toContain(mine.json.task.id)
   })
 })
+
+describe('task tags in API', () => {
+  it('accepts and persists tags on personal tasks', async () => {
+    const cookie = await register('tags-personal@example.com')
+    const saved = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: {
+        tasks: [
+          {
+            id: 't-tags',
+            text: 'Tagged personal task',
+            priority: 'medium',
+            dueDate: null,
+            dueTime: null,
+            progress: 0,
+            notes: '',
+            createdAt: 1700000000000,
+            tags: ['frontend', 'Bug', 'frontend'],
+          },
+        ],
+      },
+    })
+    expect(saved.status).toBe(200)
+    expect(saved.json.tasks[0].tags).toEqual(['frontend', 'Bug'])
+  })
+
+  it('accepts and patches tags on team tasks', async () => {
+    const host = await register('tags-team@example.com')
+    const createdTeam = await call('/api/teams', {
+      method: 'POST',
+      cookie: host,
+      body: { name: 'Tags Team' },
+    })
+    const teamId = createdTeam.json.team.id
+
+    const createdTask = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: host,
+      body: {
+        text: 'Initial team task',
+        priority: 'high',
+        dueDate: null,
+        dueTime: null,
+        tags: ['v2', 'urgent'],
+      },
+    })
+    expect(createdTask.status).toBe(201)
+    expect(createdTask.json.task.tags).toEqual(['v2', 'urgent'])
+
+    const patched = await call(`/api/teams/${teamId}/tasks/${createdTask.json.task.id}`, {
+      method: 'PATCH',
+      cookie: host,
+      headers: { 'If-Match': '"1"' },
+      body: {
+        tags: ['v2', 'released'],
+      },
+    })
+    expect(patched.status).toBe(200)
+    expect(patched.json.task.tags).toEqual(['v2', 'released'])
+  })
+})

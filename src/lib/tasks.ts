@@ -3,7 +3,78 @@ import { PRIORITY_RANK } from './priority'
 
 const MAX_TEXT_LENGTH = 500
 const MAX_NOTES_LENGTH = 2000
+const MAX_TAG_LENGTH = 30
+const MAX_TAGS_PER_TASK = 15
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
+
+export interface TagColorStyle {
+  badge: string
+  dot: string
+}
+
+export const TAG_PALETTES: TagColorStyle[] = [
+  {
+    badge: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/25',
+    dot: 'bg-blue-500',
+  },
+  {
+    badge: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+    dot: 'bg-emerald-500',
+  },
+  {
+    badge: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 border-violet-500/25',
+    dot: 'bg-violet-500',
+  },
+  {
+    badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
+    dot: 'bg-amber-500',
+  },
+  {
+    badge: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
+    dot: 'bg-rose-500',
+  },
+  {
+    badge: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/25',
+    dot: 'bg-cyan-500',
+  },
+  {
+    badge: 'bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/25',
+    dot: 'bg-fuchsia-500',
+  },
+  {
+    badge: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
+    dot: 'bg-indigo-500',
+  },
+]
+
+export function getTagColor(tag: string): TagColorStyle {
+  let hash = 0
+  const normalized = tag.trim().toLowerCase()
+  for (let i = 0; i < normalized.length; i++) {
+    hash = (hash << 5) - hash + normalized.charCodeAt(i)
+    hash |= 0
+  }
+  const index = Math.abs(hash) % TAG_PALETTES.length
+  return TAG_PALETTES[index]
+}
+
+export function sanitizeTags(tags?: string[] | null): string[] {
+  if (!tags || !Array.isArray(tags)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const item of tags) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim().slice(0, MAX_TAG_LENGTH)
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      result.push(trimmed)
+      if (result.length >= MAX_TAGS_PER_TASK) break
+    }
+  }
+  return result
+}
 
 /** Extra deadline metadata accepted by the date formatters. */
 interface DueDetails {
@@ -50,9 +121,12 @@ export function createTask(
   priority: Priority = 'medium',
   dueDate: string | null = null,
   dueTime: string | null = null,
+  tags?: string[],
 ): Task | null {
   const trimmed = text.trim()
   if (!trimmed) return null
+
+  const cleanTags = sanitizeTags(tags)
 
   return {
     id: newId(),
@@ -62,6 +136,7 @@ export function createTask(
     ...normalizeDeadline(dueDate, dueTime),
     progress: 0,
     notes: '',
+    ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
     createdAt: Date.now(),
   }
 }
@@ -229,23 +304,73 @@ export function clearCompleted(tasks: Task[]): Task[] {
   return tasks.filter((task) => !task.done)
 }
 
+export function addTag(tasks: Task[], taskId: string, tag: string): Task[] {
+  const trimmed = tag.trim().slice(0, MAX_TAG_LENGTH)
+  if (!trimmed) return tasks
+
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const existing = task.tags ?? []
+    if (existing.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return task
+    if (existing.length >= MAX_TAGS_PER_TASK) return task
+    return { ...task, tags: [...existing, trimmed] }
+  })
+}
+
+export function removeTag(tasks: Task[], taskId: string, tag: string): Task[] {
+  const target = tag.trim().toLowerCase()
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task
+    const existing = task.tags ?? []
+    const nextTags = existing.filter((t) => t.toLowerCase() !== target)
+    return { ...task, tags: nextTags.length > 0 ? nextTags : [] }
+  })
+}
+
+export function setTaskTags(tasks: Task[], taskId: string, tags: string[]): Task[] {
+  const clean = sanitizeTags(tags)
+  return tasks.map((task) => (task.id === taskId ? { ...task, tags: clean } : task))
+}
+
+export function getAllTags(tasks: Task[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const task of tasks) {
+    if (!task.tags) continue
+    for (const tag of task.tags) {
+      const key = tag.toLowerCase()
+      if (!seen.has(key)) {
+        seen.add(key)
+        result.push(tag)
+      }
+    }
+  }
+  return result.sort((a, b) => a.localeCompare(b))
+}
+
 export function filterTasks(
   tasks: Task[],
   filter: Filter,
   query: string,
   now: Date = new Date(),
+  selectedTag?: string | null,
 ): Task[] {
   const needle = query.trim().toLowerCase()
+  const normalizedTag = selectedTag?.trim().toLowerCase()
   return tasks.filter((task) => {
     if (filter === 'pending' && task.done) return false
     if (filter === 'completed' && !task.done) return false
     if (filter === 'overdue' && !isOverdue(task, now)) return false
-    if (
-      needle &&
-      !task.text.toLowerCase().includes(needle) &&
-      !(task.notes ?? '').toLowerCase().includes(needle)
-    ) {
-      return false
+    if (normalizedTag && normalizedTag !== 'all') {
+      if (!task.tags || !task.tags.some((t) => t.toLowerCase() === normalizedTag)) {
+        return false
+      }
+    }
+    if (needle) {
+      const inText = task.text.toLowerCase().includes(needle)
+      const inNotes = (task.notes ?? '').toLowerCase().includes(needle)
+      const inTags = Boolean(task.tags && task.tags.some((t) => t.toLowerCase().includes(needle)))
+      if (!inText && !inNotes && !inTags) return false
     }
     return true
   })
@@ -680,6 +805,10 @@ export function parseTasks(raw: unknown): Task[] | null {
         })
       : undefined
 
+    const tags = Array.isArray(record.tags)
+      ? sanitizeTags(record.tags as string[])
+      : undefined
+
     return [
       {
         id: typeof record.id === 'string' ? record.id : newId(),
@@ -693,6 +822,7 @@ export function parseTasks(raw: unknown): Task[] | null {
         progress,
         notes: typeof record.notes === 'string' ? record.notes.slice(0, MAX_NOTES_LENGTH) : '',
         subtasks: subtasks && subtasks.length > 0 ? subtasks : undefined,
+        tags: tags && tags.length > 0 ? tags : undefined,
         createdAt: typeof record.createdAt === 'number' ? record.createdAt : Date.now(),
       },
     ]

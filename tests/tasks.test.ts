@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addTag,
   addSubtask,
   calculateSubtaskProgress,
   createTask,
@@ -7,12 +8,16 @@ import {
   deleteSubtask,
   filterTasks,
   formatDueDate,
+  getAllTags,
+  getTagColor,
   isOverdue,
   normalizeDeadline,
   parseDateKey,
   parseTasks,
+  removeTag,
   setTaskDeadline,
   setTaskProgress,
+  setTaskTags,
   toggleSubtask,
   toggleTask,
 } from '../src/lib/tasks'
@@ -243,5 +248,75 @@ describe('subtasks and checklists', () => {
       text: 'Clean room',
       done: true,
     })
+  })
+})
+
+describe('task tags and color-coded labels', () => {
+  it('creates a task with sanitized tags and ignores duplicates', () => {
+    const created = createTask('Deploy v2', 'high', null, null, ['Release', 'release', ' Devops '])
+    expect(created?.tags).toEqual(['Release', 'Devops'])
+  })
+
+  it('adds unique tags to an existing task up to limit', () => {
+    const original = task({ id: 't1', tags: ['Backend'] })
+    const added = addTag([original], 't1', 'frontend')
+    expect(added[0].tags).toEqual(['Backend', 'frontend'])
+
+    // Duplicate check
+    const duplicate = addTag(added, 't1', 'BACKEND')
+    expect(duplicate[0].tags).toEqual(['Backend', 'frontend'])
+  })
+
+  it('removes tags from a task', () => {
+    const original = task({ id: 't1', tags: ['Design', 'UI', 'v1'] })
+    const removed = removeTag([original], 't1', 'ui')
+    expect(removed[0].tags).toEqual(['Design', 'v1'])
+  })
+
+  it('sets sanitized tags on a task', () => {
+    const original = task({ id: 't1' })
+    const updated = setTaskTags([original], 't1', ['Urgent', '  p0  ', 'urgent'])
+    expect(updated[0].tags).toEqual(['Urgent', 'p0'])
+  })
+
+  it('extracts all unique sorted tags across tasks', () => {
+    const t1 = task({ id: 't1', tags: ['Zebra', 'Apple'] })
+    const t2 = task({ id: 't2', tags: ['apple', 'Banana'] })
+    const all = getAllTags([t1, t2])
+    expect(all).toEqual(['Apple', 'Banana', 'Zebra'])
+  })
+
+  it('filters tasks by selectedTag and searches within tags', () => {
+    const t1 = task({ id: 't1', text: 'Task 1', tags: ['Urgent', 'Bug'] })
+    const t2 = task({ id: 't2', text: 'Task 2', tags: ['Feature'] })
+    const t3 = task({ id: 't3', text: 'Task 3' })
+
+    const urgentOnly = filterTasks([t1, t2, t3], 'all', '', new Date(), 'urgent')
+    expect(urgentOnly).toEqual([t1])
+
+    const searchTag = filterTasks([t1, t2, t3], 'all', 'feat')
+    expect(searchTag).toEqual([t2])
+  })
+
+  it('generates deterministic color palettes for tags', () => {
+    const color1 = getTagColor('Design')
+    const color2 = getTagColor('design')
+    const color3 = getTagColor('Design ')
+    expect(color1).toEqual(color2)
+    expect(color1).toEqual(color3)
+    expect(color1.badge).toBeTruthy()
+    expect(color1.dot).toBeTruthy()
+  })
+
+  it('defensively parses tags from stored JSON data', () => {
+    const raw = [
+      {
+        id: 't1',
+        text: 'Tagged task',
+        tags: ['Frontend', '  Mobile  ', 'frontend', 123, null],
+      },
+    ]
+    const parsed = parseTasks(raw)
+    expect(parsed?.[0].tags).toEqual(['Frontend', 'Mobile'])
   })
 })
