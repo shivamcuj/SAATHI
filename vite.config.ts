@@ -43,6 +43,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), todoApi()],
   server: {
     port: 5173,
+    strictPort: true,
     open: true,
   },
   build: {
