@@ -4,6 +4,8 @@ import type {
   AssigneeOption,
   Filter,
   Priority,
+  RecurrenceCadence,
+  ShiftReason,
   SortBy,
   Task,
   Team,
@@ -132,6 +134,8 @@ export function TeamPage({
     dueTime: string | null,
     assigneeId?: string,
     tags?: string[],
+    category?: string,
+    repeatedTask?: RecurrenceCadence,
   ): Promise<boolean> {
     return board.addTask({
       text,
@@ -140,6 +144,22 @@ export function TeamPage({
       dueTime,
       assigneeId: assigneeId ?? userId,
       tags,
+      category,
+      repeatedTask,
+    })
+  }
+
+  function handleShiftDeadline(id: string, newDueDate: string, reason: ShiftReason) {
+    const task = board.tasks.find((entry) => entry.id === id)
+    const originalDue = task?.originalDueDate ?? task?.dueDate
+    const prevCount = task?.shiftCount ?? 0
+    board.updateTask(id, {
+      dueDate: newDueDate,
+      deadline: newDueDate,
+      dateShifted: newDueDate,
+      originalDueDate: originalDue,
+      shiftCount: prevCount + 1,
+      shiftReason: reason,
     })
   }
 
@@ -564,6 +584,7 @@ export function TeamPage({
             onProgress={(id, value) => board.updateTask(id, { progress: value })}
             onNotes={(id, notes) => board.updateTask(id, { notes })}
             onDeadline={handleDeadline}
+            onShiftDeadline={handleShiftDeadline}
             onSubtasks={(id, subtasks) => {
               const { progress, done } = calculateSubtaskProgress(subtasks)
               board.updateTask(id, { subtasks, progress, done })

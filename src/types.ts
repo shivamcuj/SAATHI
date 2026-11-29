@@ -1,10 +1,58 @@
-export type Priority = 'low' | 'medium' | 'high'
+export type Priority = 'low' | 'medium' | 'high' | 'urgent'
 
 export type Filter = 'all' | 'pending' | 'overdue' | 'completed'
 
 export type SortBy = 'created' | 'dueDate' | 'priority'
 
 export type Theme = 'light' | 'dark'
+
+export type Category =
+  | 'Software Engineering'
+  | 'Data Engineering & AI'
+  | 'DevOps & Infrastructure'
+  | 'Product Design'
+  | 'Quality Assurance'
+  | 'Finance & Compliance'
+  | 'Operations'
+  | 'Marketing & Content'
+  | string
+
+export const TASK_CATEGORIES: string[] = [
+  'Software Engineering',
+  'Data Engineering & AI',
+  'DevOps & Infrastructure',
+  'Product Design',
+  'Quality Assurance',
+  'Finance & Compliance',
+  'Operations',
+  'Marketing & Content',
+]
+
+export type RecurrenceCadence = 'None' | 'Daily' | 'Weekly' | 'Bi-weekly' | 'Monthly'
+
+export const RECURRENCE_OPTIONS: RecurrenceCadence[] = [
+  'None',
+  'Daily',
+  'Weekly',
+  'Bi-weekly',
+  'Monthly',
+]
+
+export type ShiftReason =
+  | 'None'
+  | 'Dependency Block'
+  | 'Scope Expansion'
+  | 'Resource Reallocation'
+  | 'Client Feedback Delay'
+  | 'Technical Roadblock'
+
+export const SHIFT_REASONS: ShiftReason[] = [
+  'Dependency Block',
+  'Scope Expansion',
+  'Resource Reallocation',
+  'Client Feedback Delay',
+  'Technical Roadblock',
+]
 
 export interface Subtask {
   id: string
@@ -14,11 +62,15 @@ export interface Subtask {
 
 export interface Task {
   id: string
+  taskId?: string
   text: string
+  category?: string
   done: boolean
   priority: Priority
   /** Local calendar date in `YYYY-MM-DD` form, or null when no deadline is set. */
   dueDate: string | null
+  /** Preserved initial target due date before any rescheduling. */
+  originalDueDate?: string | null
   /** Optional local time in `HH:MM` (24-hour) form; null means a date-only deadline. */
   dueTime: string | null
   /** Absolute deadline as an ISO instant, when the server supplied one. */
@@ -34,6 +86,15 @@ export interface Task {
   /** Multi-dimensional tags / color-coded labels. */
   tags?: string[]
   createdAt: number
+
+  // Telemetry & Reschedule Tracking (matching dataset)
+  dateShifted?: string | null
+  deadline?: string | null
+  completedAt?: string | null
+  repeatedTask?: RecurrenceCadence
+  shiftCount?: number
+  shiftDays?: number
+  shiftReason?: ShiftReason | string | null
 }
 
 export interface TeamMember {

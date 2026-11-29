@@ -1,5 +1,5 @@
 import type { Filter, SortBy } from '../types'
-import { getTagColor } from '../lib/tasks'
+import { getCategoryStyle, getTagColor } from '../lib/tasks'
 import { ArrowUpDownIcon, SearchIcon, TagIcon, XIcon } from './icons'
 
 interface ToolbarProps {
@@ -13,6 +13,9 @@ interface ToolbarProps {
   availableTags?: string[]
   selectedTag?: string | null
   onTagSelect?: (tag: string | null) => void
+  availableCategories?: string[]
+  selectedCategory?: string | null
+  onCategorySelect?: (category: string | null) => void
 }
 
 const FILTERS: Filter[] = ['all', 'pending', 'overdue', 'completed']
@@ -41,6 +44,9 @@ export function Toolbar({
   availableTags,
   selectedTag,
   onTagSelect,
+  availableCategories,
+  selectedCategory,
+  onCategorySelect,
 }: ToolbarProps) {
   return (
     <div className="flex flex-col gap-3 border-b border-line p-4 sm:px-5">
@@ -184,6 +190,49 @@ export function Toolbar({
               >
                 <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${color.dot}`} />
                 <span>#{tag}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Category Filter Pills */}
+      {availableCategories && availableCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5">
+          <div className="flex items-center gap-1 text-[11px] font-semibold text-faint mr-1">
+            <span>Category:</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onCategorySelect?.(null)}
+            aria-pressed={!selectedCategory}
+            className={
+              'chip text-[11px] font-medium transition cursor-pointer ' +
+              (!selectedCategory
+                ? 'bg-ink text-surface font-semibold shadow-xs'
+                : 'bg-sunken text-soft hover:bg-hover')
+            }
+          >
+            All
+          </button>
+          {availableCategories.map((category) => {
+            const isSelected = selectedCategory === category
+            const style = getCategoryStyle(category)
+            return (
+              <button
+                key={category}
+                type="button"
+                onClick={() => onCategorySelect?.(isSelected ? null : category)}
+                aria-pressed={isSelected}
+                className={
+                  'chip gap-1 text-[11px] font-medium transition cursor-pointer shadow-2xs ' +
+                  (isSelected
+                    ? `${style.badge} ring-2 ring-accent font-bold scale-105`
+                    : `${style.badge} hover:opacity-85`)
+                }
+              >
+                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
+                <span>{category}</span>
               </button>
             )
           })}

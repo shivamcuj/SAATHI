@@ -18,9 +18,11 @@ import {
   setTaskDeadline,
   setTaskProgress,
   setTaskTags,
+  shiftTaskDeadline,
   toggleSubtask,
   toggleTask,
 } from '../src/lib/tasks'
+import { computeTaskAnalytics, exportTasksToCsv, parseCsvDataset } from '../src/lib/analytics'
 import type { Task } from '../src/types'
 
 function task(overrides: Partial<Task> = {}): Task {
@@ -318,5 +320,85 @@ describe('task tags and color-coded labels', () => {
     ]
     const parsed = parseTasks(raw)
     expect(parsed?.[0].tags).toEqual(['Frontend', 'Mobile'])
+  })
+})
+
+describe('v2 task telemetry & AI dataset', () => {
+  it('computes 22-column telemetry correctly including lead days, delay and shifts', () => {
+    const sample = task({
+      id: 'TSK-00101',
+      text: 'Implement API gateway caching',
+      category: 'Software Engineering',
+      priority: 'urgent',
+      createdAt: new Date('2026-01-01T00:00:00Z').getTime(),
+      dueDate: '2026-01-10',
+      originalDueDate: '2026-01-05',
+      dateShifted: '2026-01-10',
+      deadline: '2026-01-10',
+      completedAt: '2026-01-12',
+      done: true,
+      shiftCount: 1,
+      shiftDays: 5,
+      shiftReason: 'Scope Expansion',
+      repeatedTask: 'None',
+    })
+
+    const telemetry = computeTaskAnalytics(sample)
+    expect(telemetry.taskId).toBe('TSK-00101')
+    expect(telemetry.category).toBe('Software Engineering')
+    expect(telemetry.priority).toBe('Urgent')
+    expect(telemetry.allocatedLeadDays).toBe(4) // 2026-01-05 - 2026-01-01
+    expect(telemetry.isShifted).toBe(1)
+    expect(telemetry.shiftCount).toBe(1)
+    expect(telemetry.shiftDays).toBe(5)
+    expect(telemetry.shiftReason).toBe('Scope Expansion')
+    expect(telemetry.completionDifferenceDays).toBe(2) // 2026-01-12 - 2026-01-10
+    expect(telemetry.delayStatus).toBe('Delayed')
+    expect(telemetry.isDelayed).toBe(1)
+  })
+
+  it('exports and parses CSV dataset accurately matching 22-column header format', () => {
+    const sample = task({
+      id: 'TSK-00102',
+      text: 'Build dataset export UI',
+      category: 'Data Engineering & AI',
+      priority: 'high',
+      createdAt: new Date('2026-02-01T00:00:00Z').getTime(),
+      dueDate: '2026-02-05',
+      deadline: '2026-02-05',
+      completedAt: '2026-02-05',
+      done: true,
+      repeatedTask: 'Weekly',
+    })
+
+    const csv = exportTasksToCsv([sample])
+    expect(csv).toContain('S.No,Task ID,Task Creation Date,Due Date,Date Shifted,Date Completed,Repeated Task,Deadline,Actual Complete Date,Priority,Task Name,Category,is_repeated,allocated_lead_days,is_shifted,shift_count,shift_days,Shift Reason,completion_difference_days,actual_duration_days,is_delayed,delay_status')
+    expect(csv).toContain('TSK-00102')
+    expect(csv).toContain('Build dataset export UI')
+    expect(csv).toContain('On Time')
+
+    const parsed = parseCsvDataset(csv)
+    expect(parsed.length).toBe(1)
+    expect(parsed[0].id).toBe('TSK-00102')
+    expect(parsed[0].text).toBe('Build dataset export UI')
+    expect(parsed[0].done).toBe(true)
+    expect(parsed[0].category).toBe('Data Engineering & AI')
+  })
+
+  it('tracks shift count and reason when shifting task deadlines', () => {
+    const initial = [
+      task({
+        id: 't-shift',
+        dueDate: '2026-03-01',
+        originalDueDate: '2026-03-01',
+        shiftCount: 0,
+      }),
+    ]
+
+    const shifted = shiftTaskDeadline(initial, 't-shift', '2026-03-05', null, 'Client Feedback Delay')
+    expect(shifted[0].shiftCount).toBe(1)
+    expect(shifted[0].shiftReason).toBe('Client Feedback Delay')
+    expect(shifted[0].dueDate).toBe('2026-03-05')
+    expect(shifted[0].originalDueDate).toBe('2026-03-01')
   })
 })

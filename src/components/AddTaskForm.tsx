@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AssigneeOption, Priority } from '../types'
+import type { AssigneeOption, Priority, RecurrenceCadence } from '../types'
 import { PRIORITIES, PRIORITY_META } from '../lib/priority'
 import { getTagColor } from '../lib/tasks'
+import { RECURRENCE_OPTIONS, TASK_CATEGORIES } from '../types'
 import { DeadlineFields } from './DeadlineFields'
-import { AlertCircleIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
+import { AlertCircleIcon, ClockIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -14,6 +15,8 @@ interface AddTaskFormProps {
     dueTime: string | null,
     assigneeId?: string,
     tags?: string[],
+    category?: string,
+    repeatedTask?: RecurrenceCadence,
   ) => Promise<boolean>
   /** Shown to hosts so a new team task can go straight to a teammate. */
   assignees?: AssigneeOption[]
@@ -23,6 +26,8 @@ interface AddTaskFormProps {
 export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskFormProps) {
   const [text, setText] = useState('')
   const [priority, setPriority] = useState<Priority>('medium')
+  const [category, setCategory] = useState('Software Engineering')
+  const [repeatedTask, setRepeatedTask] = useState<RecurrenceCadence>('None')
   const [dueDate, setDueDate] = useState('')
   const [dueTime, setDueTime] = useState('')
   const [assigneeId, setAssigneeId] = useState(defaultAssigneeId ?? '')
@@ -59,6 +64,8 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
         dueTime || null,
         assigneeId || undefined,
         allTags.length > 0 ? allTags : undefined,
+        category,
+        repeatedTask,
       )
       if (!saved) {
         setAddError('Could not add this task. Check your connection and try again.')
@@ -67,6 +74,8 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
       }
       setText('')
       setPriority('medium')
+      setCategory('Software Engineering')
+      setRepeatedTask('None')
       setDueDate('')
       setDueTime('')
       setTags([])
@@ -127,12 +136,35 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
 
       {/* Meta Controls (Priority, Assignee, Deadlines) */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+        {/* Category Selector */}
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
+          <span className="text-[11px] font-medium text-faint">Category:</span>
+          <select
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+            aria-label="Task Category"
+            className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink outline-none"
+          >
+            {TASK_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </label>
+
         {/* Priority Selector */}
         <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
           <span
             aria-hidden="true"
             className={`h-2.5 w-2.5 rounded-full ${
-              priority === 'high' ? 'bg-rose-500' : priority === 'medium' ? 'bg-amber-500' : 'bg-slate-400'
+              priority === 'urgent'
+                ? 'bg-rose-600 animate-pulse'
+                : priority === 'high'
+                  ? 'bg-rose-500'
+                  : priority === 'medium'
+                    ? 'bg-amber-500'
+                    : 'bg-slate-400'
             }`}
           />
           <span className="text-[11px] font-medium text-faint">Priority:</span>
@@ -145,6 +177,24 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
             {PRIORITIES.map((value) => (
               <option key={value} value={value}>
                 {PRIORITY_META[value].label} priority
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* Recurrence Selector */}
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
+          <ClockIcon size={13} className="text-soft" />
+          <span className="text-[11px] font-medium text-faint">Repeat:</span>
+          <select
+            value={repeatedTask}
+            onChange={(event) => setRepeatedTask(event.target.value as RecurrenceCadence)}
+            aria-label="Task recurrence"
+            className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-ink outline-none"
+          >
+            {RECURRENCE_OPTIONS.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
               </option>
             ))}
           </select>

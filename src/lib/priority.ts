@@ -1,15 +1,21 @@
 import type { Priority } from '../types'
 
-export const PRIORITIES: Priority[] = ['high', 'medium', 'low']
+export const PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low']
 
-/** Lower rank sorts first, i.e. high priority before low. */
+/** Lower rank sorts first, i.e. urgent before high before low. */
 export const PRIORITY_RANK: Record<Priority, number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
 }
 
 export const PRIORITY_META: Record<Priority, { label: string; badge: string; dot: string }> = {
+  urgent: {
+    label: 'Urgent',
+    badge: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 font-bold border-rose-500/30',
+    dot: 'bg-rose-600 animate-pulse',
+  },
   high: {
     label: 'High',
     badge: 'bg-bad-soft text-bad',

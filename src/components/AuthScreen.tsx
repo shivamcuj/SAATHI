@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Theme } from '../types'
 import { useAuth } from '../context/AuthContext'
+import { isSupabaseConfigured } from '../lib/supabase'
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -10,7 +11,7 @@ import {
   SunIcon,
 } from './icons'
 
-type Mode = 'login' | 'register' | 'forgot' | 'reset'
+type Mode = 'login' | 'register'
 
 interface AuthScreenProps {
   theme: Theme
@@ -19,35 +20,20 @@ interface AuthScreenProps {
 
 const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = {
   login: {
-    title: 'Welcome back',
-    subtitle: 'Sign in to access your personal board and team workspaces.',
+    title: 'Sign In',
+    subtitle: 'Enter your email and password to access your task telemetry and board.',
     submit: 'Sign in to Saathi',
   },
   register: {
-    title: 'Create your account',
-    subtitle: 'Your personal tasks stay private under your verified account.',
-    submit: 'Create free account',
-  },
-  forgot: {
-    title: 'Reset your password',
-    subtitle: 'A reset link is generated and printed directly to the server console.',
-    submit: 'Get reset link',
-  },
-  reset: {
-    title: 'Choose a new password',
-    subtitle: 'Minimum 8 characters. This will replace your previous credentials.',
-    submit: 'Update password',
+    title: 'Create Account',
+    subtitle: 'Sign up with your email and password to start logging tasks and training AI.',
+    submit: 'Create account',
   },
 }
 
 export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
-  const { login, register, forgotPassword, resetPassword } = useAuth()
-  const resetToken = useMemo(
-    () => new URLSearchParams(window.location.search).get('reset') ?? '',
-    [],
-  )
-
-  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login')
+  const { login, register } = useAuth()
+  const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -72,11 +58,11 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
     setError(null)
     setNotice(null)
 
-    if (mode !== 'forgot' && password.length < 8) {
+    if (password.length < 8) {
       setError('Password must be at least 8 characters')
       return
     }
-    if ((mode === 'register' || mode === 'reset') && password !== confirm) {
+    if (mode === 'register' && password !== confirm) {
       setError('Passwords do not match')
       return
     }
@@ -85,24 +71,8 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
     try {
       if (mode === 'login') {
         await login(email.trim(), password)
-      } else if (mode === 'register') {
-        await register(email.trim(), password)
-      } else if (mode === 'forgot') {
-        await forgotPassword(email.trim())
-        setNotice(
-          'If an account exists for that email, a reset link was printed to the server console.',
-        )
       } else {
-        if (!resetToken) {
-          setError('This reset link is missing its token. Request a new one.')
-          return
-        }
-        await resetPassword(resetToken, password)
-        window.history.replaceState({}, '', window.location.pathname)
-        setNotice('Password updated. Sign in with your new password.')
-        setMode('login')
-        setPassword('')
-        setConfirm('')
+        await register(email.trim(), password)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
@@ -123,10 +93,10 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-extrabold leading-tight tracking-tight text-ink">SAATHI</h1>
               <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-accent-ink">
-                PRO
+                V2 · SQL
               </span>
             </div>
-            <p className="eyebrow mt-0.5 text-[10px]">To-Do, together</p>
+            <p className="eyebrow mt-0.5 text-[10px]">AI-Ready Task Telemetry</p>
           </div>
         </div>
 
@@ -148,20 +118,27 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
       {/* Hero Teaser */}
       <div className="mb-6 px-1">
         <h2 className="text-[26px] font-extrabold leading-tight tracking-[-0.03em] text-ink">
-          A calmer, faster way to get things done.
+          22-column telemetry &amp; task intelligence.
         </h2>
         <div className="mt-3 flex flex-wrap gap-2">
-          <span className="chip border border-line bg-surface text-soft shadow-2xs">
-            <CheckIcon size={11} className="text-good" />
-            <span>Private boards</span>
-          </span>
+          {isSupabaseConfigured ? (
+            <span className="chip border border-good/30 bg-good-soft text-good shadow-2xs font-semibold">
+              <CheckIcon size={11} className="text-good" />
+              <span>Supabase Cloud Connected</span>
+            </span>
+          ) : (
+            <span className="chip border border-line bg-surface text-soft shadow-2xs">
+              <CheckIcon size={11} className="text-good" />
+              <span>Supabase SQL Ready</span>
+            </span>
+          )}
           <span className="chip border border-line bg-surface text-soft shadow-2xs">
             <SparklesIcon size={11} className="text-accent" />
-            <span>Shared teams</span>
+            <span>AI Dataset Export</span>
           </span>
           <span className="chip border border-line bg-surface text-soft shadow-2xs">
             <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-            <span>Real-time sync</span>
+            <span>Shift Telemetry</span>
           </span>
         </div>
       </div>
@@ -169,95 +146,79 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
       {/* Auth Card */}
       <main className="panel rise-in p-6 sm:p-8 shadow-pop">
         {/* Mode Tabs for Login & Register */}
-        {(mode === 'login' || mode === 'register') && (
-          <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-sunken p-1 shadow-2xs">
-            <button
-              type="button"
-              onClick={() => switchMode('login')}
-              className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
-                mode === 'login'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-soft hover:text-ink'
-              }`}
-            >
-              Sign in
-            </button>
-            <button
-              type="button"
-              onClick={() => switchMode('register')}
-              className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
-                mode === 'register'
-                  ? 'bg-surface text-ink shadow-xs'
-                  : 'text-soft hover:text-ink'
-              }`}
-            >
-              Create account
-            </button>
-          </div>
-        )}
+        <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-sunken p-1 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => switchMode('login')}
+            className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+              mode === 'login'
+                ? 'bg-surface text-ink shadow-xs'
+                : 'text-soft hover:text-ink'
+            }`}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('register')}
+            className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
+              mode === 'register'
+                ? 'bg-surface text-ink shadow-xs'
+                : 'text-soft hover:text-ink'
+            }`}
+          >
+            Create account
+          </button>
+        </div>
 
         <h3 className="text-base font-bold tracking-tight text-ink">{copy.title}</h3>
         <p className="mt-1 text-xs leading-relaxed text-soft">{copy.subtitle}</p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" aria-label={copy.title}>
-          {mode !== 'reset' && (
-            <div>
+          <div>
+            <label
+              htmlFor="auth-email"
+              className="mb-1.5 block text-xs font-semibold text-soft"
+            >
+              Email address
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              required
+              autoFocus
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="name@example.com"
+              className="field text-sm"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
               <label
-                htmlFor="auth-email"
-                className="mb-1.5 block text-xs font-semibold text-soft"
+                htmlFor="auth-password"
+                className="block text-xs font-semibold text-soft"
               >
-                Email address
+                Password
               </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                autoFocus
-                autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="name@example.com"
-                className="field text-sm"
-              />
             </div>
-          )}
+            <input
+              id="auth-password"
+              type="password"
+              required
+              minLength={8}
+              maxLength={200}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="At least 8 characters"
+              className="field text-sm"
+            />
+          </div>
 
-          {mode !== 'forgot' && (
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-xs font-semibold text-soft"
-                >
-                  {mode === 'reset' ? 'New password' : 'Password'}
-                </label>
-                {mode === 'login' && (
-                  <button
-                    type="button"
-                    onClick={() => switchMode('forgot')}
-                    className="text-[11px] font-medium text-accent hover:underline"
-                  >
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                autoFocus={mode === 'reset'}
-                minLength={8}
-                maxLength={200}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="At least 8 characters"
-                className="field text-sm"
-              />
-            </div>
-          )}
-
-          {(mode === 'register' || mode === 'reset') && (
+          {mode === 'register' && (
             <div>
               <label
                 htmlFor="auth-confirm"
@@ -308,22 +269,10 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             {busy ? 'Please wait…' : copy.submit}
           </button>
         </form>
-
-        {(mode === 'forgot' || mode === 'reset') && (
-          <div className="mt-5 border-t border-line pt-4 text-center">
-            <button
-              type="button"
-              onClick={() => switchMode('login')}
-              className="text-xs font-semibold text-accent underline-offset-2 hover:underline"
-            >
-              ← Back to sign in
-            </button>
-          </div>
-        )}
       </main>
 
       <div className="mt-5 text-center text-xs text-faint">
-        <p>Passwords are securely hashed. Sessions use encrypted authentication cookies.</p>
+        <p>Simple authentication: email and password. Fully compatible with Supabase SQL telemetry backend.</p>
       </div>
     </div>
   )

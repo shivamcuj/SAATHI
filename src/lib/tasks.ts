@@ -1,4 +1,4 @@
-import type { Filter, Priority, SortBy, Subtask, Task } from '../types'
+import type { Filter, Priority, RecurrenceCadence, ShiftReason, SortBy, Subtask, Task } from '../types'
 import { PRIORITY_RANK } from './priority'
 
 const MAX_TEXT_LENGTH = 500
@@ -58,6 +58,51 @@ export function getTagColor(tag: string): TagColorStyle {
   return TAG_PALETTES[index]
 }
 
+export const CATEGORY_STYLES: Record<string, { badge: string; dot: string }> = {
+  'Software Engineering': {
+    badge: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
+    dot: 'bg-indigo-500',
+  },
+  Meetings: {
+    badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25',
+    dot: 'bg-amber-500',
+  },
+  'Code Review': {
+    badge: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/25',
+    dot: 'bg-purple-500',
+  },
+  'Bug Fixing': {
+    badge: 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25',
+    dot: 'bg-rose-500',
+  },
+  Testing: {
+    badge: 'bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 border-cyan-500/25',
+    dot: 'bg-cyan-500',
+  },
+  Documentation: {
+    badge: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+    dot: 'bg-emerald-500',
+  },
+  'Design & Architecture': {
+    badge: 'bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/25',
+    dot: 'bg-fuchsia-500',
+  },
+  'Planning & Research': {
+    badge: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/25',
+    dot: 'bg-sky-500',
+  },
+}
+
+export function getCategoryStyle(category?: string): { badge: string; dot: string } {
+  if (!category || !CATEGORY_STYLES[category]) {
+    return {
+      badge: 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300 border-zinc-500/25',
+      dot: 'bg-zinc-500',
+    }
+  }
+  return CATEGORY_STYLES[category]
+}
+
 export function sanitizeTags(tags?: string[] | null): string[] {
   if (!tags || !Array.isArray(tags)) return []
   const seen = new Set<string>()
@@ -115,6 +160,12 @@ export function normalizeDeadline(
   }
 }
 
+/** Generates formatted human-readable ID matching dataset, e.g. TSK-02317 */
+export function generateTaskId(): string {
+  const num = Math.floor(1000 + Math.random() * 90000)
+  return `TSK-${String(num).padStart(5, '0')}`
+}
+
 /** Returns null when the text is blank, so callers can ignore empty submissions. */
 export function createTask(
   text: string,
@@ -122,23 +173,61 @@ export function createTask(
   dueDate: string | null = null,
   dueTime: string | null = null,
   tags?: string[],
+  category: string = 'Software Engineering',
+  repeatedTask: RecurrenceCadence = 'None',
 ): Task | null {
   const trimmed = text.trim()
   if (!trimmed) return null
 
   const cleanTags = sanitizeTags(tags)
+  const deadline = normalizeDeadline(dueDate, dueTime)
 
   return {
-    id: newId(),
+    id: generateTaskId(),
     text: trimmed.slice(0, MAX_TEXT_LENGTH),
+    category,
     done: false,
     priority,
-    ...normalizeDeadline(dueDate, dueTime),
+    ...deadline,
+    originalDueDate: deadline.dueDate,
+    deadline: deadline.dueDate,
     progress: 0,
     notes: '',
+    repeatedTask,
+    shiftCount: 0,
+    shiftDays: 0,
+    shiftReason: 'None',
     ...(cleanTags.length > 0 ? { tags: cleanTags } : {}),
     createdAt: Date.now(),
   }
+}
+
+/** Changes a task's deadline, tracking shift reason and count if postponed. */
+export function shiftTaskDeadline(
+  tasks: Task[],
+  id: string,
+  newDueDate: string | null,
+  newDueTime: string | null = null,
+  shiftReason: ShiftReason = 'Scope Expansion',
+): Task[] {
+  const deadline = normalizeDeadline(newDueDate, newDueTime)
+  return tasks.map((task) => {
+    if (task.id !== id) return task
+    const originalDue = task.originalDueDate ?? task.dueDate
+    const isPostponed = originalDue && deadline.dueDate && deadline.dueDate > originalDue
+    const prevCount = task.shiftCount ?? 0
+    const nextCount = isPostponed ? prevCount + 1 : prevCount
+
+    return {
+      ...task,
+      ...deadline,
+      deadline: deadline.dueDate,
+      dateShifted: isPostponed ? deadline.dueDate : task.dateShifted ?? null,
+      originalDueDate: originalDue,
+      shiftCount: nextCount,
+      shiftReason: isPostponed ? shiftReason : task.shiftReason ?? 'None',
+    }
+  })
 }
 
 /** Changes a task's deadline while keeping its instant and zone in sync. */
@@ -204,6 +293,7 @@ export function setTaskProgress(tasks: Task[], id: string, value: number): Task[
       ...task,
       progress,
       done,
+      completedAt: done ? (task.completedAt ?? dateKey(new Date())) : null,
       ...(nextSubtasks !== undefined ? { subtasks: nextSubtasks } : {}),
     }
   })
@@ -225,6 +315,7 @@ export function toggleTask(tasks: Task[], id: string): Task[] {
       ...task,
       done: nextDone,
       progress: nextProgress,
+      completedAt: nextDone ? (task.completedAt ?? dateKey(new Date())) : null,
       ...(nextSubtasks !== undefined ? { subtasks: nextSubtasks } : {}),
     }
   })
@@ -768,7 +859,35 @@ export function parseTasks(raw: unknown): Task[] | null {
     if (typeof record.text !== 'string') return []
 
     const priority: Priority =
-      record.priority === 'high' || record.priority === 'low' ? record.priority : 'medium'
+      record.priority === 'urgent' ||
+      record.priority === 'high' ||
+      record.priority === 'low'
+        ? record.priority
+        : 'medium'
+
+    const category = typeof record.category === 'string' ? record.category : 'Software Engineering'
+    const originalDueDate =
+      typeof record.originalDueDate === 'string' && parseDateKey(record.originalDueDate)
+        ? record.originalDueDate
+        : null
+    const dateShifted =
+      typeof record.dateShifted === 'string' && parseDateKey(record.dateShifted)
+        ? record.dateShifted
+        : null
+    const completedAt =
+      typeof record.completedAt === 'string' && parseDateKey(record.completedAt)
+        ? record.completedAt
+        : null
+    const repeatedTask: RecurrenceCadence =
+      record.repeatedTask === 'Daily' ||
+      record.repeatedTask === 'Weekly' ||
+      record.repeatedTask === 'Bi-weekly' ||
+      record.repeatedTask === 'Monthly'
+        ? record.repeatedTask
+        : 'None'
+    const shiftCount = typeof record.shiftCount === 'number' ? record.shiftCount : 0
+    const shiftDays = typeof record.shiftDays === 'number' ? record.shiftDays : 0
+    const shiftReason = typeof record.shiftReason === 'string' ? record.shiftReason : 'None'
 
     // Tasks saved before progress existed fall back to their done flag.
     const progress =
@@ -811,11 +930,20 @@ export function parseTasks(raw: unknown): Task[] | null {
 
     return [
       {
-        id: typeof record.id === 'string' ? record.id : newId(),
+        id: typeof record.id === 'string' ? record.id : generateTaskId(),
         text: record.text,
+        category,
         done: progress === 100,
         priority,
         dueDate,
+        originalDueDate: originalDueDate ?? dueDate,
+        dateShifted,
+        deadline: dateShifted ?? dueDate,
+        completedAt: completedAt ?? (progress === 100 ? dateKey(new Date()) : null),
+        repeatedTask,
+        shiftCount,
+        shiftDays,
+        shiftReason,
         dueTime,
         dueAt,
         dueTimeZone,

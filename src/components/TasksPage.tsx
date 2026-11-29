@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Filter, Priority, SortBy } from '../types'
+import type { Filter, Priority, RecurrenceCadence, ShiftReason, SortBy, Task } from '../types'
 import { useNow } from '../context/NowContext'
 import { useAssignedTasks } from '../hooks/useAssignedTasks'
 import { useTaskStore } from '../hooks/useTaskStore'
@@ -15,12 +15,14 @@ import {
   setTaskNotes,
   setTaskProgress,
   setTaskTags,
+  shiftTaskDeadline,
   sortTasks,
   toggleTask,
   updateTaskText,
 } from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
 import { AssignedTasksPanel } from './AssignedTasksPanel'
+import { KpiSummary } from './KpiSummary'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
@@ -51,19 +53,27 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
   const [sortBy, setSortBy] = useState<SortBy>('created')
   const [query, setQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const now = useNow()
 
   const availableTags = useMemo(() => getAllTags(tasks), [tasks])
-
-  const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(tasks, filter, query, now, selectedTag), sortBy),
-    [tasks, filter, query, sortBy, now, selectedTag],
+  const availableCategories = useMemo(
+    () => Array.from(new Set(tasks.map((t) => t.category).filter(Boolean) as string[])),
+    [tasks],
   )
+
+  const visibleTasks = useMemo(() => {
+    let filtered = filterTasks(tasks, filter, query, now, selectedTag)
+    if (selectedCategory) {
+      filtered = filtered.filter((t) => t.category === selectedCategory)
+    }
+    return sortTasks(filtered, sortBy)
+  }, [tasks, filter, query, sortBy, now, selectedTag, selectedCategory])
 
   const counts = useMemo(() => countTasks(tasks, now), [tasks, now])
   const emptyReason = query.trim()
     ? 'query'
-    : selectedTag
+    : selectedTag || selectedCategory
       ? 'filter'
       : filter !== 'all'
         ? 'filter'
@@ -76,11 +86,21 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
     dueTime: string | null,
     _assigneeId?: string,
     tags?: string[],
+    category?: string,
+    repeatedTask?: RecurrenceCadence,
   ): Promise<boolean> {
-    const task = createTask(text, priority, dueDate, dueTime, tags)
+    const task = createTask(text, priority, dueDate, dueTime, tags, category, repeatedTask)
     if (!task) return false
     setTasks((current) => [...current, task])
     return true
+  }
+
+  function handleShiftDeadline(id: string, newDueDate: string, reason: ShiftReason) {
+    setTasks((current) => shiftTaskDeadline(current, id, newDueDate, null, reason))
+  }
+
+  function handleImportTasks(imported: Task[]) {
+    setTasks((current) => [...imported, ...current])
   }
 
   if (loading) {
@@ -140,6 +160,9 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         </section>
       )}
 
+      {/* Telemetry KPI Summary & Dataset Actions */}
+      <KpiSummary tasks={tasks} onImportTasks={handleImportTasks} />
+
       {/* Main Elevated Tasks Panel */}
       <main className="panel rise-in overflow-hidden shadow-card">
         <AddTaskForm onAdd={handleAdd} />
@@ -154,6 +177,9 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           availableTags={availableTags}
           selectedTag={selectedTag}
           onTagSelect={setSelectedTag}
+          availableCategories={availableCategories}
+          selectedCategory={selectedCategory}
+          onCategorySelect={setSelectedCategory}
         />
         <TaskList
           tasks={visibleTasks}
@@ -169,6 +195,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           onDeadline={(id, date, time) =>
             setTasks((current) => setTaskDeadline(current, id, date, time))
           }
+          onShiftDeadline={handleShiftDeadline}
           onSubtasks={(id, subtasks) => {
             setTasks((current) =>
               current.map((task) => {
@@ -180,6 +207,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           }}
           onTags={(id, tags) => setTasks((current) => setTaskTags(current, id, tags))}
           onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
+          onCategoryClick={(category) => setSelectedCategory((prev) => (prev === category ? null : category))}
         />
         <StatusBar
           total={tasks.length}

@@ -1,4 +1,4 @@
-import type { Priority, Subtask, Task, Team, TeamTask } from '../types'
+import type { Priority, RecurrenceCadence, Subtask, Task, Team, TeamTask } from '../types'
 import { normalizeDeadline, parseTasks } from './tasks'
 
 export interface ApiUser {
@@ -296,6 +296,8 @@ export interface TeamTaskInput {
   assigneeId?: string
   subtasks?: Subtask[]
   tags?: string[]
+  category?: string
+  repeatedTask?: RecurrenceCadence
 }
 
 export interface TeamTaskPatch {
@@ -311,6 +313,15 @@ export interface TeamTaskPatch {
   subtasks?: Subtask[]
   tags?: string[]
   done?: boolean
+  category?: string
+  repeatedTask?: RecurrenceCadence
+  originalDueDate?: string | null
+  deadline?: string | null
+  dateShifted?: string | null
+  shiftCount?: number
+  shiftDays?: number
+  shiftReason?: string | null
+  completedAt?: string | null
 }
 
 export async function getTeamTasks(teamId: string): Promise<TeamTask[]> {

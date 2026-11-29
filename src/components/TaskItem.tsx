@@ -1,19 +1,22 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react'
-import type { Priority, ReassignControl, Subtask, Task, TaskIssue } from '../types'
+import type { Priority, ReassignControl, ShiftReason, Subtask, Task, TaskIssue } from '../types'
 import {
   calculateSubtaskProgress,
   formatDateTime,
   formatDueDate,
   formatFullDate,
+  getCategoryStyle,
   getTagColor,
   isDueToday,
   isOverdue,
   newId,
 } from '../lib/tasks'
 import { PRIORITY_META } from '../lib/priority'
+import { dayDiff } from '../lib/analytics'
 import { useNow } from '../context/NowContext'
 import { DeadlineFields } from './DeadlineFields'
+import { ShiftReasonModal } from './ShiftReasonModal'
 import {
   AlertCircleIcon,
   CalendarIcon,
@@ -36,12 +39,16 @@ interface TaskItemProps {
   onNotes: (id: string, notes: string) => void
   /** Changes a deadline, including clearing it with empty strings. */
   onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
+  /** Shifting a deadline with reason telemetry */
+  onShiftDeadline?: (id: string, newDueDate: string, reason: ShiftReason) => void
   /** Updates subtasks on the task. */
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
   /** Updates tags on the task. */
   onTags?: (id: string, tags: string[]) => void
   /** Triggered when clicking a tag chip in the task row to filter by that tag. */
   onTagClick?: (tag: string) => void
+  /** Triggered when clicking a category chip in the task row to filter by that category. */
+  onCategoryClick?: (category: string) => void
   /** Text/delete controls are limited to the assignee and host. */
   readOnly?: boolean
   /** Completion and progress are open to every team member. Defaults to editable. */
@@ -81,9 +88,11 @@ export function TaskItem({
   onProgress,
   onNotes,
   onDeadline,
+  onShiftDeadline,
   onSubtasks,
   onTags,
   onTagClick,
+  onCategoryClick,
   readOnly = false,
   canTrack = true,
   meta,
@@ -98,6 +107,7 @@ export function TaskItem({
   const [draftTime, setDraftTime] = useState(task.dueTime ?? '')
   const [newSubtaskText, setNewSubtaskText] = useState('')
   const [newTagText, setNewTagText] = useState('')
+  const [showShiftModal, setShowShiftModal] = useState(false)
 
   const subtasks = task.subtasks ?? []
   const tags = task.tags ?? []
@@ -107,6 +117,20 @@ export function TaskItem({
   const detailsId = useId()
   const overdue = isOverdue(task, now)
   const dueToday = isDueToday(task, now)
+
+  const categoryStyle = getCategoryStyle(task.category)
+  const isShifted = (task.shiftCount ?? 0) > 0 || Boolean(task.dateShifted)
+
+  // Calculate completion delay if done and has a due date / completed date
+  let delayDiffDays: number | null = null
+  let delayTag: 'early' | 'ontime' | 'delayed' | null = null
+  if (task.done && task.completedAt && (task.deadline || task.dueDate)) {
+    const targetDate = task.deadline || task.dueDate!
+    delayDiffDays = dayDiff(targetDate, task.completedAt)
+    if (delayDiffDays < 0) delayTag = 'early'
+    else if (delayDiffDays === 0) delayTag = 'ontime'
+    else delayTag = 'delayed'
+  }
 
   useEffect(() => {
     if (editing) editRef.current?.focus()
@@ -217,7 +241,21 @@ export function TaskItem({
   }
 
   function saveDeadline() {
+    if (task.dueDate && draftDate && draftDate > task.dueDate && onShiftDeadline) {
+      setShowShiftModal(true)
+      return
+    }
     onDeadline(task.id, draftDate || null, draftTime || null)
+    setEditingDeadline(false)
+  }
+
+  function handleConfirmShift(reason: ShiftReason) {
+    if (onShiftDeadline && draftDate) {
+      onShiftDeadline(task.id, draftDate, reason)
+    } else {
+      onDeadline(task.id, draftDate || null, draftTime || null)
+    }
+    setShowShiftModal(false)
     setEditingDeadline(false)
   }
 
@@ -257,12 +295,84 @@ export function TaskItem({
             </button>
           )}
 
-          {(priorityKey !== 'medium' || task.dueDate || progress > 0 || hasNotes || subtasks.length > 0 || tags.length > 0 || meta) && (
+          {(priorityKey !== 'medium' ||
+            task.dueDate ||
+            progress > 0 ||
+            hasNotes ||
+            subtasks.length > 0 ||
+            tags.length > 0 ||
+            task.taskId ||
+            task.category ||
+            isShifted ||
+            delayTag ||
+            (task.repeatedTask && task.repeatedTask !== 'None') ||
+            meta) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {task.taskId && (
+                <span
+                  title={`Telemetry Task ID: ${task.taskId}`}
+                  className="chip font-mono text-[10px] text-faint bg-sunken/60 border border-line"
+                >
+                  {task.taskId}
+                </span>
+              )}
+
+              {task.category && (
+                <span
+                  onClick={(e) => {
+                    if (onCategoryClick) {
+                      e.stopPropagation()
+                      onCategoryClick(task.category!)
+                    }
+                  }}
+                  title={`Category: ${task.category}${onCategoryClick ? ' (click to filter)' : ''}`}
+                  className={`chip gap-1 ${categoryStyle.badge} ${onCategoryClick ? 'cursor-pointer hover:opacity-80' : ''} shadow-2xs font-medium text-[11px]`}
+                >
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${categoryStyle.dot}`} />
+                  <span>{task.category}</span>
+                </span>
+              )}
+
               {priorityKey !== 'medium' && (
                 <span className={`chip ${priority.badge} shadow-2xs`}>
                   <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${priority.dot}`} />
                   {priority.label}
+                </span>
+              )}
+
+              {task.repeatedTask && task.repeatedTask !== 'None' && (
+                <span
+                  title={`Recurrence: ${task.repeatedTask}`}
+                  className="chip gap-1 bg-sunken font-semibold text-soft shadow-2xs text-[11px]"
+                >
+                  <span>⟳ {task.repeatedTask}</span>
+                </span>
+              )}
+
+              {isShifted && (
+                <span
+                  title={`Rescheduled ${task.shiftCount ?? 1}× (+${task.shiftDays ?? 0}d). Reason: ${task.shiftReason ?? 'Not specified'}`}
+                  className="chip gap-1 border-warn/30 bg-warn-soft font-semibold text-warn shadow-2xs text-[11px]"
+                >
+                  <span>⧗ Shifted {task.shiftDays ? `+${task.shiftDays}d` : ''} ({task.shiftCount ?? 1}×)</span>
+                </span>
+              )}
+
+              {delayTag && (
+                <span
+                  title={`Completed on ${task.completedAt}. Deadline: ${task.deadline || task.dueDate}`}
+                  className={
+                    'chip font-semibold shadow-2xs text-[11px] ' +
+                    (delayTag === 'early'
+                      ? 'border-good/30 bg-good-soft text-good'
+                      : delayTag === 'ontime'
+                        ? 'border-good/30 bg-good-soft text-good'
+                        : 'border-bad/30 bg-bad-soft text-bad')
+                  }
+                >
+                  {delayTag === 'early' && `✓ Early (${Math.abs(delayDiffDays!)}d)`}
+                  {delayTag === 'ontime' && `✓ On Time`}
+                  {delayTag === 'delayed' && `⚠ Delayed (+${delayDiffDays}d)`}
                 </span>
               )}
 
@@ -761,6 +871,41 @@ export function TaskItem({
                 </dd>
               </div>
 
+              <Detail label="Category">
+                <span className={`chip ${categoryStyle.badge}`}>
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${categoryStyle.dot}`} />
+                  {task.category || 'Software Engineering'}
+                </span>
+              </Detail>
+              <Detail label="Recurrence">
+                <span>{task.repeatedTask || 'None'}</span>
+              </Detail>
+              <Detail label="Telemetry ID">
+                <span className="font-mono text-xs text-soft">{task.taskId || task.id}</span>
+              </Detail>
+
+              {isShifted && (
+                <Detail label="Deadline Reschedule" wide>
+                  <span className="text-warn font-semibold">
+                    Shifted {task.shiftCount ?? 1}× (+{task.shiftDays ?? 0} days)
+                  </span>
+                  {task.shiftReason && (
+                    <span className="ml-2 text-faint font-normal">· {task.shiftReason}</span>
+                  )}
+                </Detail>
+              )}
+
+              {task.done && task.completedAt && (
+                <Detail label="Completed Date" wide>
+                  <span>{task.completedAt}</span>
+                  {delayTag && (
+                    <span className="ml-2 font-normal text-soft">
+                      ({delayTag === 'early' ? `Early by ${Math.abs(delayDiffDays!)}d` : delayTag === 'ontime' ? 'On time' : `Delayed by ${delayDiffDays}d`})
+                    </span>
+                  )}
+                </Detail>
+              )}
+
               <Detail label="Created" wide>
                 {formatDateTime(task.createdAt)}
               </Detail>
@@ -783,6 +928,16 @@ export function TaskItem({
             </dl>
           </div>
         </div>
+      )}
+
+      {showShiftModal && (
+        <ShiftReasonModal
+          taskText={task.text}
+          originalDate={task.dueDate ?? ''}
+          newDate={draftDate}
+          onConfirm={handleConfirmShift}
+          onCancel={() => setShowShiftModal(false)}
+        />
       )}
     </li>
   )

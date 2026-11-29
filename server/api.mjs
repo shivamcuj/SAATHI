@@ -26,7 +26,7 @@ const ATTEMPT_WINDOW_MS = 15 * 60 * 1000
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-const PRIORITIES = new Set(['low', 'medium', 'high'])
+const PRIORITIES = new Set(['low', 'medium', 'high', 'urgent'])
 const TEAM_TASK_CREATE_KEYS = new Set([
   'text',
   'priority',
@@ -39,6 +39,15 @@ const TEAM_TASK_CREATE_KEYS = new Set([
   'dueTimeZone',
   'subtasks',
   'tags',
+  'category',
+  'originalDueDate',
+  'dateShifted',
+  'deadline',
+  'completedAt',
+  'repeatedTask',
+  'shiftCount',
+  'shiftDays',
+  'shiftReason',
 ])
 const TEAM_TASK_PATCH_KEYS = new Set([...TEAM_TASK_CREATE_KEYS, 'done'])
 
@@ -155,7 +164,7 @@ function validateNotes(value, label = 'Notes') {
 }
 
 function validatePriority(value, label = 'Priority') {
-  if (!PRIORITIES.has(value)) throw httpError(422, `${label} must be low, medium, or high`)
+  if (!PRIORITIES.has(value)) throw httpError(422, `${label} must be low, medium, high, or urgent`)
   return value
 }
 
@@ -335,6 +344,18 @@ function validatePersonalTask(raw, index) {
   if (subtasks !== undefined) task.subtasks = subtasks
   const tags = validateTags(raw.tags, `${label} tags`)
   if (tags !== undefined) task.tags = tags
+
+  // Telemetry metadata
+  if (typeof raw.category === 'string') task.category = raw.category.slice(0, 100)
+  if (typeof raw.originalDueDate === 'string') task.originalDueDate = raw.originalDueDate
+  if (typeof raw.dateShifted === 'string') task.dateShifted = raw.dateShifted
+  if (typeof raw.deadline === 'string') task.deadline = raw.deadline
+  if (typeof raw.completedAt === 'string') task.completedAt = raw.completedAt
+  if (typeof raw.repeatedTask === 'string') task.repeatedTask = raw.repeatedTask
+  if (typeof raw.shiftCount === 'number') task.shiftCount = raw.shiftCount
+  if (typeof raw.shiftDays === 'number') task.shiftDays = raw.shiftDays
+  if (typeof raw.shiftReason === 'string') task.shiftReason = raw.shiftReason.slice(0, 100)
+
   return task
 }
 
@@ -598,6 +619,16 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
       delete next.dueAt
       delete next.dueTimeZone
     }
+
+    if (typeof body.category === 'string') next.category = body.category.slice(0, 100)
+    if (typeof body.originalDueDate === 'string') next.originalDueDate = body.originalDueDate
+    if (typeof body.dateShifted === 'string') next.dateShifted = body.dateShifted
+    if (typeof body.deadline === 'string') next.deadline = body.deadline
+    if (typeof body.completedAt === 'string') next.completedAt = body.completedAt
+    if (typeof body.repeatedTask === 'string') next.repeatedTask = body.repeatedTask
+    if (typeof body.shiftCount === 'number') next.shiftCount = body.shiftCount
+    if (typeof body.shiftDays === 'number') next.shiftDays = body.shiftDays
+    if (typeof body.shiftReason === 'string') next.shiftReason = body.shiftReason.slice(0, 100)
 
     const version = Number.isFinite(task.version) ? Math.max(1, task.version) : 1
     next.version = version + 1
@@ -1104,6 +1135,16 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           if (subtasks !== undefined) task.subtasks = subtasks
           const tags = validateTags(body.tags, 'Tags')
           if (tags !== undefined) task.tags = tags
+
+          if (typeof body.category === 'string') task.category = body.category.slice(0, 100)
+          if (typeof body.originalDueDate === 'string') task.originalDueDate = body.originalDueDate
+          if (typeof body.dateShifted === 'string') task.dateShifted = body.dateShifted
+          if (typeof body.deadline === 'string') task.deadline = body.deadline
+          if (typeof body.completedAt === 'string') task.completedAt = body.completedAt
+          if (typeof body.repeatedTask === 'string') task.repeatedTask = body.repeatedTask
+          if (typeof body.shiftCount === 'number') task.shiftCount = body.shiftCount
+          if (typeof body.shiftDays === 'number') task.shiftDays = body.shiftDays
+          if (typeof body.shiftReason === 'string') task.shiftReason = body.shiftReason.slice(0, 100)
 
           tasks.push(task)
           db.teamTasks[team.id] = tasks

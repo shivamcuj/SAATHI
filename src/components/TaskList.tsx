@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Filter, ReassignControl, Subtask, Task, TaskIssue } from '../types'
+import type { Filter, ReassignControl, ShiftReason, Subtask, Task, TaskIssue } from '../types'
 import { TaskItem } from './TaskItem'
 import {
   CalendarIcon,
@@ -21,9 +21,11 @@ interface TaskListProps {
   onProgress: (id: string, value: number) => void
   onNotes: (id: string, notes: string) => void
   onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
+  onShiftDeadline?: (id: string, newDueDate: string, reason: ShiftReason) => void
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
   onTags?: (id: string, tags: string[]) => void
   onTagClick?: (tag: string) => void
+  onCategoryClick?: (category: string) => void
   /** Team boards use these to show ownership and enforce permissions. */
   renderMeta?: (task: Task) => ReactNode
   isReadOnly?: (task: Task) => boolean
@@ -46,9 +48,11 @@ export function TaskList({
   onProgress,
   onNotes,
   onDeadline,
+  onShiftDeadline,
   onSubtasks,
   onTags,
   onTagClick,
+  onCategoryClick,
   renderMeta,
   isReadOnly,
   canTrackFor,
@@ -79,9 +83,11 @@ export function TaskList({
           onProgress={onProgress}
           onNotes={onNotes}
           onDeadline={onDeadline}
+          onShiftDeadline={onShiftDeadline}
           onSubtasks={onSubtasks}
           onTags={onTags}
           onTagClick={onTagClick}
+          onCategoryClick={onCategoryClick}
           readOnly={isReadOnly?.(task)}
           canTrack={canTrackFor?.(task) ?? true}
           meta={renderMeta?.(task)}
