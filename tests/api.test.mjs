@@ -434,5 +434,13 @@ describe('multi-member assignment and team task deletion', () => {
     // Verify it is gone from the team board
     const listRes = await call(`/api/teams/${teamId}/tasks`, { cookie: host })
     expect(listRes.json.tasks.map((t) => t.id)).not.toContain(allTaskRes.json.task.id)
+
+    // 4. Deleting an already-deleted or non-existent task is idempotent and succeeds without 404
+    const repeatDeleteRes = await call(`/api/teams/${teamId}/tasks/${allTaskRes.json.task.id}`, {
+      method: 'DELETE',
+      cookie: mate1,
+      headers: { 'If-Match': '"1"' },
+    })
+    expect(repeatDeleteRes.status).toBe(200)
   })
 })

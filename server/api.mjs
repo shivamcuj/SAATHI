@@ -572,7 +572,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
 
   function taskForTeam(teamId, taskId) {
     const tasks = db.teamTasks[teamId] ?? []
-    const task = tasks.find((entry) => entry.id === taskId)
+    const task = tasks.find((entry) => entry.id === taskId || entry.taskId === taskId)
     if (!task) throw httpError(404, 'Task not found')
     return task
   }
@@ -1252,7 +1252,16 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         }
         const team = teamForMember(match[1], user.id)
         const tasks = db.teamTasks[team.id] ?? []
-        const task = taskForTeam(team.id, match[2])
+        const taskId = match[2]
+        const task = tasks.find((entry) => entry.id === taskId || entry.taskId === taskId)
+
+        if (!task) {
+          if (req.method === 'DELETE') {
+            send(res, 200, { ok: true, deleted: true })
+            return true
+          }
+          throw httpError(404, 'Task not found')
+        }
 
         if (req.method === 'PATCH' || req.method === 'DELETE') {
           const expectedVersion = parseIfMatch(req.headers['if-match'])

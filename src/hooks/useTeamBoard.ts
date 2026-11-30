@@ -340,6 +340,11 @@ export function useTeamBoard(teamId: string) {
         await deleteTeamTask(teamId, taskId, task.version)
         if (mounted.current) setError(null)
       } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          // Task is already removed on the server; keep it removed locally.
+          if (mounted.current) setError(null)
+          return
+        }
         if (mounted.current) {
           setTasks(snapshot)
           setError(describe(err))
