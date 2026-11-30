@@ -1,5 +1,5 @@
 import type { Priority, RecurrenceCadence, ShiftReason, Task } from '../types'
-import { dateKey } from './tasks'
+import { dateKey, formatTaskId } from './tasks'
 
 export interface TaskAnalyticsRecord {
   sNo: number
@@ -68,7 +68,7 @@ export function computeTaskAnalytics(task: Task, index: number = 1): TaskAnalyti
 
   return {
     sNo: index,
-    taskId: task.id.startsWith('TSK-') ? task.id : `TSK-${task.id.slice(0, 5).toUpperCase()}`,
+    taskId: formatTaskId(task.taskId || task.id),
     taskCreationDate: creationDate,
     dueDate: initialDue,
     dateShifted: task.dateShifted ?? (isShifted ? effectiveDeadline : ''),
@@ -200,7 +200,7 @@ export function parseCsvDataset(csvText: string): Task[] {
 
     if (cols.length < 12) continue
 
-    const id = cols[1]?.replace(/^"|"$/g, '') || `TSK-${Date.now()}`
+    const id = formatTaskId(cols[1]?.replace(/^"|"$/g, ''))
     const creationDate = cols[2]?.replace(/^"|"$/g, '') || dateKey(new Date())
     const initialDueDate = cols[3]?.replace(/^"|"$/g, '') || null
     const dateShifted = cols[4]?.replace(/^"|"$/g, '') || null

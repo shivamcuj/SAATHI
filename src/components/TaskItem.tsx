@@ -6,6 +6,7 @@ import {
   formatDateTime,
   formatDueDate,
   formatFullDate,
+  formatTaskId,
   getCategoryStyle,
   getTagColor,
   isDueToday,
@@ -131,6 +132,8 @@ export function TaskItem({
     else if (delayDiffDays === 0) delayTag = 'ontime'
     else delayTag = 'delayed'
   }
+
+  const displayTaskId = formatTaskId(task.taskId || task.id)
 
   useEffect(() => {
     if (editing) editRef.current?.focus()
@@ -308,14 +311,12 @@ export function TaskItem({
             (task.repeatedTask && task.repeatedTask !== 'None') ||
             meta) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {task.taskId && (
-                <span
-                  title={`Telemetry Task ID: ${task.taskId}`}
-                  className="chip font-mono text-[10px] text-faint bg-sunken/60 border border-line"
-                >
-                  {task.taskId}
-                </span>
-              )}
+              <span
+                title={`Telemetry Task ID: ${displayTaskId}`}
+                className="chip font-mono text-[10px] text-faint bg-sunken/60 border border-line"
+              >
+                {displayTaskId}
+              </span>
 
               {task.category && (
                 <span
@@ -881,7 +882,7 @@ export function TaskItem({
                 <span>{task.repeatedTask || 'None'}</span>
               </Detail>
               <Detail label="Telemetry ID">
-                <span className="font-mono text-xs text-soft">{task.taskId || task.id}</span>
+                <span className="font-mono text-xs text-soft">{displayTaskId}</span>
               </Detail>
 
               {isShifted && (

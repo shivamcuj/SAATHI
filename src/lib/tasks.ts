@@ -160,9 +160,51 @@ export function normalizeDeadline(
   }
 }
 
-/** Generates formatted human-readable ID matching dataset, e.g. TSK-02317 */
-export function generateTaskId(): string {
-  const num = Math.floor(1000 + Math.random() * 90000)
+/** Generates formatted human-readable 5-digit numeric ID matching dataset, e.g. TSK-00270 */
+export function generateTaskId(num?: number): string {
+  const n =
+    typeof num === 'number' && Number.isFinite(num) && num >= 1 && num <= 99999
+      ? num
+      : Math.floor(Math.random() * 99999) + 1
+  return `TSK-${String(n).padStart(5, '0')}`
+}
+
+/**
+ * Normalizes any task ID or legacy ID into the strictly numeric 5-digit format
+ * matching the 1-year telemetry dataset (e.g. TSK-00270).
+ */
+export function formatTaskId(rawId?: string | null): string {
+  if (!rawId || typeof rawId !== 'string') {
+    return generateTaskId()
+  }
+
+  const trimmed = rawId.trim()
+
+  // Exactly matching TSK-XXXXX with 5 digits
+  if (/^TSK-\d{5}$/.test(trimmed)) {
+    return trimmed
+  }
+
+  // TSK- followed by digits of varying length (e.g. TSK-270 or TSK-000270)
+  const tskNumMatch = trimmed.match(/^TSK-(\d+)$/i)
+  if (tskNumMatch) {
+    const digits = tskNumMatch[1]
+    const padded = digits.length > 5 ? digits.slice(-5) : digits.padStart(5, '0')
+    return `TSK-${padded}`
+  }
+
+  // If the rawId contains digit sequences of 3 to 5 digits
+  const anyNumMatch = trimmed.match(/\d{3,5}/)
+  if (anyNumMatch) {
+    return `TSK-${anyNumMatch[0].padStart(5, '0')}`
+  }
+
+  // Otherwise deterministically hash the legacy string to a consistent 5-digit number
+  let hash = 0
+  for (let i = 0; i < trimmed.length; i++) {
+    hash = (hash * 31 + trimmed.charCodeAt(i)) >>> 0
+  }
+  const num = (hash % 99999) + 1
   return `TSK-${String(num).padStart(5, '0')}`
 }
 
@@ -175,15 +217,18 @@ export function createTask(
   tags?: string[],
   category: string = 'Software Engineering',
   repeatedTask: RecurrenceCadence = 'None',
+  customId?: string,
 ): Task | null {
   const trimmed = text.trim()
   if (!trimmed) return null
 
   const cleanTags = sanitizeTags(tags)
   const deadline = normalizeDeadline(dueDate, dueTime)
+  const id = customId ? formatTaskId(customId) : generateTaskId()
 
   return {
-    id: generateTaskId(),
+    id,
+    taskId: id,
     text: trimmed.slice(0, MAX_TEXT_LENGTH),
     category,
     done: false,
@@ -928,9 +973,15 @@ export function parseTasks(raw: unknown): Task[] | null {
       ? sanitizeTags(record.tags as string[])
       : undefined
 
+    const rawId = typeof record.id === 'string' ? record.id : undefined
+    const rawTaskId = typeof record.taskId === 'string' ? record.taskId : rawId
+    const id = formatTaskId(rawId)
+    const taskId = formatTaskId(rawTaskId)
+
     return [
       {
-        id: typeof record.id === 'string' ? record.id : generateTaskId(),
+        id,
+        taskId,
         text: record.text,
         category,
         done: progress === 100,

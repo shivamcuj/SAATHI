@@ -8,6 +8,8 @@ import {
   deleteSubtask,
   filterTasks,
   formatDueDate,
+  formatTaskId,
+  generateTaskId,
   getAllTags,
   getTagColor,
   isOverdue,
@@ -400,5 +402,20 @@ describe('v2 task telemetry & AI dataset', () => {
     expect(shifted[0].shiftReason).toBe('Client Feedback Delay')
     expect(shifted[0].dueDate).toBe('2026-03-05')
     expect(shifted[0].originalDueDate).toBe('2026-03-01')
+  })
+
+  it('normalizes task IDs to strictly 5-digit numeric format (e.g. TSK-00270)', () => {
+    expect(formatTaskId('TSK-00270')).toBe('TSK-00270')
+    expect(formatTaskId('TSK-270')).toBe('TSK-00270')
+    expect(formatTaskId('TSK-02317')).toBe('TSK-02317')
+    expect(generateTaskId(270)).toBe('TSK-00270')
+
+    // Legacy random IDs or hashes must produce pure 5-digit numeric format without letters
+    const legacyFormatted = formatTaskId('mwz3b2iw-qekwu7')
+    expect(legacyFormatted).toMatch(/^TSK-\d{5}$/)
+    expect(legacyFormatted).not.toContain('MWZ3B')
+
+    const randomId = generateTaskId()
+    expect(randomId).toMatch(/^TSK-\d{5}$/)
   })
 })

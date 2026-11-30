@@ -221,8 +221,36 @@ function validateCreatedAt(value, label = 'Created at') {
   return value
 }
 
+function generateTaskId(num) {
+  const n =
+    typeof num === 'number' && Number.isFinite(num) && num >= 1 && num <= 99999
+      ? num
+      : Math.floor(Math.random() * 99999) + 1
+  return `TSK-${String(n).padStart(5, '0')}`
+}
+
+function formatTaskId(rawId) {
+  if (!rawId || typeof rawId !== 'string') return generateTaskId()
+  const trimmed = rawId.trim()
+  if (/^TSK-\d{5}$/.test(trimmed)) return trimmed
+  const tskNumMatch = trimmed.match(/^TSK-(\d+)$/i)
+  if (tskNumMatch) {
+    const digits = tskNumMatch[1]
+    const padded = digits.length > 5 ? digits.slice(-5) : digits.padStart(5, '0')
+    return `TSK-${padded}`
+  }
+  const anyNumMatch = trimmed.match(/\d{3,5}/)
+  if (anyNumMatch) return `TSK-${anyNumMatch[0].padStart(5, '0')}`
+  let hash = 0
+  for (let i = 0; i < trimmed.length; i++) {
+    hash = (hash * 31 + trimmed.charCodeAt(i)) >>> 0
+  }
+  const num = (hash % 99999) + 1
+  return `TSK-${String(num).padStart(5, '0')}`
+}
+
 function validateId(value, label = 'Id') {
-  if (value === undefined) return randomUUID()
+  if (value === undefined) return generateTaskId()
   if (typeof value !== 'string' || !value.trim() || value.length > 64) {
     throw httpError(422, `${label} must be a non-empty string of at most 64 characters`)
   }
@@ -323,10 +351,11 @@ function validatePersonalTask(raw, index) {
   const dueTime = validateDueTime(raw.dueTime, dueDate, `${label} deadline time`)
   const progress = validateProgress(raw.progress, `${label} progress`)
   const createdAt = validateCreatedAt(raw.createdAt, `${label} createdAt`)
-  const id = validateId(raw.id, `${label} id`)
+  const id = formatTaskId(validateId(raw.id, `${label} id`))
 
   const task = {
     id,
+    taskId: id,
     text,
     done: progress === 100,
     priority,
@@ -1112,8 +1141,10 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           }
 
           const now = Date.now()
+          const newTaskId = generateTaskId()
           const task = {
-            id: randomUUID(),
+            id: newTaskId,
+            taskId: newTaskId,
             text,
             done: progress === 100,
             priority,
