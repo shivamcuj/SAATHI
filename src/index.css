@@ -43,6 +43,12 @@
   --sh-card: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 10px 25px -5px rgba(15, 23, 42, 0.04);
   --sh-pop: 0 10px 30px -5px rgba(15, 23, 42, 0.1), 0 4px 6px -2px rgba(15, 23, 42, 0.05);
   --radius-panel: 20px;
+
+  /* Android & Mobile Safe Area Insets */
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
 }
 
 .dark {
@@ -114,11 +120,14 @@
 
   html {
     -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
     scroll-behavior: smooth;
+    overscroll-behavior-y: none;
   }
 
   body {
     min-height: 100vh;
+    min-height: -webkit-fill-available;
     background-color: var(--canvas);
     background-image:
       radial-gradient(1200px 600px at 100% -10%, var(--canvas-glow-a), transparent 60%),
@@ -128,7 +137,21 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
     transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  /* Prevent automatic mobile input zoom in WebViews/Android */
+  @media (max-width: 640px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Touch optimization for buttons and links */
+  button, a, input, select, textarea {
+    touch-action: manipulation;
   }
 
   ::selection {

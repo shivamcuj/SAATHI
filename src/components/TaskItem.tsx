@@ -696,7 +696,7 @@ export function TaskItem({
                           type="button"
                           onClick={() => handleDeleteSubtask(subtask.id)}
                           aria-label={`Delete subtask "${subtask.text}"`}
-                          className="opacity-0 group-hover/sub:opacity-100 text-faint hover:text-bad transition-opacity p-1 cursor-pointer"
+                          className="opacity-70 sm:opacity-0 sm:group-hover/sub:opacity-100 text-faint hover:text-bad transition-opacity p-1.5 min-h-[32px] min-w-[32px] flex items-center justify-center cursor-pointer"
                         >
                           <TrashIcon size={12} />
                         </button>

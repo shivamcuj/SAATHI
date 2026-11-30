@@ -43,7 +43,7 @@ export function KpiSummary({ tasks, onImportTasks }: KpiSummaryProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <input
             type="file"
             ref={fileInputRef}
@@ -54,7 +54,7 @@ export function KpiSummary({ tasks, onImportTasks }: KpiSummaryProps) {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="btn btn-quiet px-3 py-1.5 text-xs font-medium"
+            className="btn btn-quiet flex-1 sm:flex-none px-3 py-1.5 text-xs font-medium"
             title="Import task records from CSV"
           >
             Import CSV
@@ -63,7 +63,7 @@ export function KpiSummary({ tasks, onImportTasks }: KpiSummaryProps) {
             type="button"
             onClick={() => downloadTasksCsv(tasks)}
             disabled={tasks.length === 0}
-            className="btn btn-primary px-3 py-1.5 text-xs font-semibold shadow-xs"
+            className="btn btn-primary flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold shadow-xs"
             title="Download full 22-column dataset ready for AI model training"
           >
             Export AI Dataset (CSV)

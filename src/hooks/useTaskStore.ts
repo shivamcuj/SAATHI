@@ -76,10 +76,29 @@ export function useTaskStore() {
       lastSaved.current = serialized
       latestTasks.current = stored.tasks
       setTasks(stored.tasks)
+      try {
+        localStorage.setItem('saathi.offline.tasks', serialized)
+      } catch {}
       setSaveState('idle')
       setSaveError(null)
     } catch (error) {
       if (token !== generation.current) return
+      // Offline fallback: load cached tasks if network is unreachable
+      if (error instanceof ApiError && error.status === 0) {
+        try {
+          const cached = localStorage.getItem('saathi.offline.tasks')
+          if (cached) {
+            const parsed = parseTaskList(JSON.parse(cached))
+            if (parsed.length > 0) {
+              latestTasks.current = parsed
+              setTasks(parsed)
+              setSaveState('idle')
+              setSaveError(null)
+              return
+            }
+          }
+        } catch {}
+      }
       setLoadError(describe(error))
     } finally {
       if (token === generation.current) setLoading(false)
@@ -104,6 +123,9 @@ export function useTaskStore() {
 
         saving.current = true
         setSaveState('saving')
+        try {
+          localStorage.setItem('saathi.offline.tasks', JSON.stringify(snapshot))
+        } catch {}
         try {
           const next = await saveTasks(snapshot, revision.current)
           if (token !== generation.current) return { ok: true }

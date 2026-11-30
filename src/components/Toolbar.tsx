@@ -55,7 +55,7 @@ export function Toolbar({
         <div
           role="group"
           aria-label="Filter tasks"
-          className="flex flex-none flex-wrap gap-1 rounded-[14px] bg-sunken p-1 shadow-2xs"
+          className="flex flex-none flex-nowrap sm:flex-wrap overflow-x-auto scroll-thin gap-1 rounded-[14px] bg-sunken p-1 shadow-2xs max-w-full"
         >
           {FILTERS.map((value) => {
             const selected = filter === value
@@ -154,7 +154,7 @@ export function Toolbar({
 
       {/* Tag Filter Pills */}
       {availableTags && availableTags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5 overflow-x-auto scroll-thin pb-0.5">
           <div className="flex items-center gap-1 text-[11px] font-semibold text-faint mr-1">
             <TagIcon size={12} className="text-accent" />
             <span>Tags:</span>
@@ -198,7 +198,7 @@ export function Toolbar({
 
       {/* Category Filter Pills */}
       {availableCategories && availableCategories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2.5 overflow-x-auto scroll-thin pb-0.5">
           <div className="flex items-center gap-1 text-[11px] font-semibold text-faint mr-1">
             <span>Category:</span>
           </div>

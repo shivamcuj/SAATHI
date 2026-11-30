@@ -164,7 +164,7 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
           <div className="panel sticky top-6 bg-surface/90 backdrop-blur-xl shadow-card">{sidebar}</div>
         </aside>
 
-        <div className="min-w-0 flex-1 px-4 pb-16 pt-7 sm:px-2 sm:pt-9 lg:px-0">
+        <div className="min-w-0 flex-1 px-4 pb-[max(4rem,env(safe-area-inset-bottom,0px))] pt-[max(1.75rem,env(safe-area-inset-top,0px))] sm:px-2 sm:pt-9 lg:px-0">
           <div className="mx-auto w-full max-w-[760px]">
             {flushFailure !== null && (
               <div
@@ -282,7 +282,7 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
             role="dialog"
             aria-modal="true"
             aria-labelledby="drawer-title"
-            className="panel absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto rounded-l-none shadow-pop"
+            className="panel absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto rounded-l-none shadow-pop pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)]"
           >
             <h2 id="drawer-title" className="sr-only">
               Navigation menu
@@ -293,7 +293,7 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               onClick={() => setDrawerOpen(false)}
               aria-label="Close navigation drawer"
               title="Close navigation drawer"
-              className="icon-btn absolute right-3 top-3 z-10"
+              className="icon-btn absolute right-3 top-[max(0.75rem,env(safe-area-inset-top,0px))] z-10"
             >
               <XIcon size={16} />
             </button>

@@ -33,14 +33,19 @@ function errorMessage(data: unknown, status: number): string {
   return status === 0 ? 'Cannot reach the server' : `Request failed (${status})`
 }
 
+export const API_BASE_URL = ((import.meta.env.VITE_API_URL as string | undefined) || '').replace(/\/+$/, '')
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (init?.body) headers.set('Content-Type', 'application/json')
 
+  const fullUrl =
+    path.startsWith('http://') || path.startsWith('https://') ? path : `${API_BASE_URL}${path}`
+
   let response: Response
   try {
-    response = await fetch(path, {
-      credentials: 'same-origin',
+    response = await fetch(fullUrl, {
+      credentials: API_BASE_URL ? 'include' : 'same-origin',
       ...init,
       headers,
     })

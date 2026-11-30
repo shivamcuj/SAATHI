@@ -27,7 +27,7 @@ export function ShiftReasonModal({
       aria-labelledby="shift-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
     >
-      <div className="panel max-w-md w-full rise-in p-5 shadow-modal">
+      <div className="panel max-w-md w-full rise-in p-5 shadow-modal max-h-[90vh] overflow-y-auto scroll-thin">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-warn-soft text-warn">
@@ -72,7 +72,7 @@ export function ShiftReasonModal({
                   type="button"
                   onClick={() => setSelectedReason(reason)}
                   className={
-                    'flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium transition cursor-pointer text-left ' +
+                    'flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-medium transition cursor-pointer text-left min-h-[44px] ' +
                     (isSelected
                       ? 'border-accent bg-accent-soft/40 text-accent-ink font-semibold'
                       : 'border-line bg-surface text-ink hover:bg-hover')
