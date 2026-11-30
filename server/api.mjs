@@ -570,9 +570,22 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     return true
   }
 
+  function findTeamTask(tasks, targetId) {
+    if (!targetId || typeof targetId !== 'string') return null
+    return (
+      tasks.find((entry) => {
+        if (!entry) return false
+        if (entry.id === targetId || entry.taskId === targetId) return true
+        if (typeof entry.id === 'string' && formatTaskId(entry.id) === targetId) return true
+        if (typeof entry.taskId === 'string' && formatTaskId(entry.taskId) === targetId) return true
+        return false
+      }) ?? null
+    )
+  }
+
   function taskForTeam(teamId, taskId) {
     const tasks = db.teamTasks[teamId] ?? []
-    const task = tasks.find((entry) => entry.id === taskId || entry.taskId === taskId)
+    const task = findTeamTask(tasks, taskId)
     if (!task) throw httpError(404, 'Task not found')
     return task
   }
@@ -1253,7 +1266,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         const team = teamForMember(match[1], user.id)
         const tasks = db.teamTasks[team.id] ?? []
         const taskId = match[2]
-        const task = tasks.find((entry) => entry.id === taskId || entry.taskId === taskId)
+        const task = findTeamTask(tasks, taskId)
 
         if (!task) {
           if (req.method === 'DELETE') {
@@ -1263,7 +1276,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           throw httpError(404, 'Task not found')
         }
 
-        if (req.method === 'PATCH' || req.method === 'DELETE') {
+        if (req.method === 'PATCH') {
           const expectedVersion = parseIfMatch(req.headers['if-match'])
           if (expectedVersion === null) throw httpError(428, 'A current version is required')
           if (expectedVersion !== task.version) {
@@ -1292,7 +1305,13 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           if (!canDeleteTask(team, task, user.id)) {
             throw httpError(403, 'Only team members can delete this task')
           }
-          db.teamTasks[team.id] = tasks.filter((entry) => entry.id !== task.id)
+          db.teamTasks[team.id] = tasks.filter((entry) => {
+            if (entry === task || entry.id === task.id) return false
+            if (taskId && (entry.id === taskId || entry.taskId === taskId)) return false
+            if (taskId && typeof entry.id === 'string' && formatTaskId(entry.id) === taskId) return false
+            if (taskId && typeof entry.taskId === 'string' && formatTaskId(entry.taskId) === taskId) return false
+            return true
+          })
           bumpTeamRevision(team.id)
           store.save()
           send(res, 200, { ok: true })

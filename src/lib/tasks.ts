@@ -975,8 +975,8 @@ export function parseTasks(raw: unknown): Task[] | null {
 
     const rawId = typeof record.id === 'string' ? record.id : undefined
     const rawTaskId = typeof record.taskId === 'string' ? record.taskId : rawId
-    const id = formatTaskId(rawId)
-    const taskId = formatTaskId(rawTaskId)
+    const id = rawId || (rawTaskId ? formatTaskId(rawTaskId) : generateTaskId())
+    const taskId = formatTaskId(rawTaskId || id)
 
     return [
       {
