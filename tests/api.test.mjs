@@ -351,3 +351,88 @@ describe('task tags in API', () => {
     expect(patched.json.task.tags).toEqual(['v2', 'released'])
   })
 })
+
+describe('multi-member assignment and team task deletion', () => {
+  it('supports assigning tasks to multiple members or all members, and allows any member to delete tasks', async () => {
+    const host = await register('multi-host@example.com')
+    const hostId = (await me(host)).id
+    const mate1 = await register('mate1@example.com')
+    const mate1Id = (await me(mate1)).id
+    const mate2 = await register('mate2@example.com')
+    const mate2Id = (await me(mate2)).id
+
+    const createdTeam = await call('/api/teams', {
+      method: 'POST',
+      cookie: host,
+      body: { name: 'Collaborative Squad' },
+    })
+    const teamId = createdTeam.json.team.id
+
+    await call(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: host,
+      body: { email: 'mate1@example.com' },
+    })
+    await call(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: host,
+      body: { email: 'mate2@example.com' },
+    })
+
+    // 1. Task assigned to multiple specific members (mate1 and mate2) created by mate1
+    const multiTaskRes = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: mate1,
+      body: {
+        text: 'Multi-member feature task',
+        priority: 'high',
+        assigneeIds: [mate1Id, mate2Id],
+      },
+    })
+    expect(multiTaskRes.status).toBe(201)
+    expect(multiTaskRes.json.task.assigneeIds).toEqual([mate1Id, mate2Id])
+
+    // Verify both mate1 and mate2 see it in assigned tasks
+    const mate1Assigned = await call('/api/me/assigned-tasks', { cookie: mate1 })
+    expect(mate1Assigned.json.tasks.map((t) => t.id)).toContain(multiTaskRes.json.task.id)
+
+    const mate2Assigned = await call('/api/me/assigned-tasks', { cookie: mate2 })
+    expect(mate2Assigned.json.tasks.map((t) => t.id)).toContain(multiTaskRes.json.task.id)
+
+    // Host was not in [mate1, mate2], so host should not see this specific task in assigned-tasks
+    const hostAssigned1 = await call('/api/me/assigned-tasks', { cookie: host })
+    expect(hostAssigned1.json.tasks.map((t) => t.id)).not.toContain(multiTaskRes.json.task.id)
+
+    // 2. Task assigned to all members
+    const allTaskRes = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: mate2,
+      body: {
+        text: 'All hands on deck task',
+        priority: 'urgent',
+        assigneeIds: ['all'],
+      },
+    })
+    expect(allTaskRes.status).toBe(201)
+    expect(allTaskRes.json.task.assigneeIds).toEqual(['all'])
+
+    // Every member (host, mate1, mate2) should see the "all" task in their assigned tasks
+    const hostAssigned2 = await call('/api/me/assigned-tasks', { cookie: host })
+    expect(hostAssigned2.json.tasks.map((t) => t.id)).toContain(allTaskRes.json.task.id)
+
+    const mate1Assigned2 = await call('/api/me/assigned-tasks', { cookie: mate1 })
+    expect(mate1Assigned2.json.tasks.map((t) => t.id)).toContain(allTaskRes.json.task.id)
+
+    // 3. Any team member can delete a task from the shared board
+    const deleteRes = await call(`/api/teams/${teamId}/tasks/${allTaskRes.json.task.id}`, {
+      method: 'DELETE',
+      cookie: mate1,
+      headers: { 'If-Match': '"1"' },
+    })
+    expect(deleteRes.status).toBe(200)
+
+    // Verify it is gone from the team board
+    const listRes = await call(`/api/teams/${teamId}/tasks`, { cookie: host })
+    expect(listRes.json.tasks.map((t) => t.id)).not.toContain(allTaskRes.json.task.id)
+  })
+})

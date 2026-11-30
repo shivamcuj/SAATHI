@@ -126,8 +126,10 @@ export interface Team {
 export interface TeamTask extends Task {
   /** User id of whoever created it (may no longer be a member). */
   createdBy: string
-  /** User id of the current assignee. Only that person and the host may edit. */
+  /** User id of the primary assignee or 'all'. */
   assigneeId: string
+  /** User ids of all assigned members, or ['all'] when assigned to the entire team. */
+  assigneeIds?: string[]
   updatedAt: number
   /** Optimistic-concurrency token; must be sent as If-Match on PATCH/DELETE. */
   version: number
@@ -141,11 +143,13 @@ export interface AssigneeOption {
   label: string
 }
 
-/** Host-only control for moving a task to another teammate. */
+/** Control for moving a task to another teammate or teammates. */
 export interface ReassignControl {
   options: AssigneeOption[]
   value: string
+  values?: string[]
   onChange: (userId: string) => void
+  onMultiChange?: (userIds: string[]) => void
 }
 
 /** A failed team-task edit, kept visible until the user retries or discards it. */

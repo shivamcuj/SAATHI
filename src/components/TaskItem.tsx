@@ -912,18 +912,43 @@ export function TaskItem({
               </Detail>
               {reassign && (
                 <Detail label="Assigned to" wide>
-                  <select
-                    value={reassign.value}
-                    onChange={(event) => reassign.onChange(event.target.value)}
-                    aria-label="Reassign task"
-                    className="field w-auto cursor-pointer px-3 py-1.5 text-xs font-semibold"
-                  >
-                    {reassign.options.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={reassign.values?.includes('all') ? 'all' : reassign.value}
+                      onChange={(event) => {
+                        const val = event.target.value
+                        if (val === 'all') {
+                          if (reassign.onMultiChange) reassign.onMultiChange(['all'])
+                          else reassign.onChange('all')
+                        } else {
+                          reassign.onChange(val)
+                        }
+                      }}
+                      aria-label="Reassign task"
+                      className="field w-auto cursor-pointer px-3 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="all">All Members (Everyone)</option>
+                      {reassign.options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    {reassign.values && reassign.values.length > 1 && !reassign.values.includes('all') && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[11px] text-faint">Assigned:</span>
+                        {reassign.values.map((id) => {
+                          const opt = reassign.options.find((o) => o.id === id)
+                          return (
+                            <span key={id} className="chip bg-accent-soft text-accent-ink text-[11px] py-0 px-1.5">
+                              {opt ? opt.label : id}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </Detail>
               )}
             </dl>

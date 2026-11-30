@@ -68,8 +68,8 @@ function normalizeDb(parsed) {
   const source = asObject(parsed)
   const teamTasks = asObject(source.teamTasks)
 
-  // Older databases stored team tasks without a version. Bring them up to v1
-  // without touching any of their other fields.
+  // Older databases stored team tasks without a version or assigneeIds.
+  // Bring them up to v1 and normalize assigneeIds without touching any of their other fields.
   for (const [teamId, tasks] of Object.entries(teamTasks)) {
     if (!Array.isArray(tasks)) continue
     teamTasks[teamId] = tasks.map((task) => {
@@ -77,7 +77,16 @@ function normalizeDb(parsed) {
       const current = task.version
       const version =
         typeof current === 'number' && Number.isFinite(current) && current >= 1 ? current : 1
-      return version === current ? task : { ...task, version }
+      const rawAssigneeIds = Array.isArray(task.assigneeIds)
+        ? task.assigneeIds.filter((id) => typeof id === 'string')
+        : undefined
+      const assigneeId = typeof task.assigneeId === 'string' ? task.assigneeId : ''
+      const assigneeIds = rawAssigneeIds ?? (assigneeId ? [assigneeId] : [])
+      const updated = version === current ? task : { ...task, version }
+      if (!Array.isArray(updated.assigneeIds)) {
+        updated.assigneeIds = assigneeIds
+      }
+      return updated
     })
   }
 

@@ -253,11 +253,18 @@ export function parseTeamTasks(raw: unknown): TeamTask[] {
     const base = parseTaskList([item])?.[0]
     if (!base) return []
     const record = asRecord(item)
+    const rawAssigneeIds = Array.isArray(record?.assigneeIds)
+      ? (record.assigneeIds as unknown[]).filter((id): id is string => typeof id === 'string')
+      : undefined
+    const fallbackAssigneeId = typeof record?.assigneeId === 'string' ? record.assigneeId : ''
+    const assigneeIds = rawAssigneeIds ?? (fallbackAssigneeId ? [fallbackAssigneeId] : [])
+    const assigneeId = rawAssigneeIds && rawAssigneeIds.length > 0 ? rawAssigneeIds[0] : fallbackAssigneeId
     return [
       {
         ...base,
         createdBy: typeof record?.createdBy === 'string' ? record.createdBy : '',
-        assigneeId: typeof record?.assigneeId === 'string' ? record.assigneeId : '',
+        assigneeId,
+        assigneeIds,
         updatedAt:
           typeof record?.updatedAt === 'number' && Number.isFinite(record.updatedAt)
             ? record.updatedAt
@@ -299,6 +306,7 @@ export interface TeamTaskInput {
   dueDate: string | null
   dueTime?: string | null
   assigneeId?: string
+  assigneeIds?: string[]
   subtasks?: Subtask[]
   tags?: string[]
   category?: string
@@ -315,6 +323,7 @@ export interface TeamTaskPatch {
   progress?: number
   notes?: string
   assigneeId?: string
+  assigneeIds?: string[]
   subtasks?: Subtask[]
   tags?: string[]
   done?: boolean

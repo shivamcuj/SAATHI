@@ -5,7 +5,7 @@ import { PRIORITIES, PRIORITY_META } from '../lib/priority'
 import { getTagColor } from '../lib/tasks'
 import { RECURRENCE_OPTIONS, TASK_CATEGORIES } from '../types'
 import { DeadlineFields } from './DeadlineFields'
-import { AlertCircleIcon, ClockIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
+import { AlertCircleIcon, ChevronDownIcon, ClockIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -17,8 +17,9 @@ interface AddTaskFormProps {
     tags?: string[],
     category?: string,
     repeatedTask?: RecurrenceCadence,
+    assigneeIds?: string[],
   ) => Promise<boolean>
-  /** Shown to hosts so a new team task can go straight to a teammate. */
+  /** Shown so a new team task can go straight to one, several, or all teammates. */
   assignees?: AssigneeOption[]
   defaultAssigneeId?: string
 }
@@ -30,16 +31,76 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
   const [repeatedTask, setRepeatedTask] = useState<RecurrenceCadence>('None')
   const [dueDate, setDueDate] = useState('')
   const [dueTime, setDueTime] = useState('')
-  const [assigneeId, setAssigneeId] = useState(defaultAssigneeId ?? '')
+  const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<string[]>(
+    defaultAssigneeId ? [defaultAssigneeId] : ['all'],
+  )
+  const [assigneeDropdownOpen, setAssigneeDropdownOpen] = useState(false)
   const [tags, setTags] = useState<string[]>([])
   const [tagInput, setTagInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [addError, setAddError] = useState<string | null>(null)
   const textRef = useRef<HTMLInputElement>(null)
+  const assigneeDropdownRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    setAssigneeId(defaultAssigneeId ?? '')
+    setSelectedAssigneeIds(defaultAssigneeId ? [defaultAssigneeId] : ['all'])
   }, [defaultAssigneeId])
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        assigneeDropdownRef.current &&
+        !assigneeDropdownRef.current.contains(event.target as Node)
+      ) {
+        setAssigneeDropdownOpen(false)
+      }
+    }
+    if (assigneeDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [assigneeDropdownOpen])
+
+  const isAllSelected =
+    selectedAssigneeIds.includes('all') ||
+    (Boolean(assignees?.length) && selectedAssigneeIds.length === (assignees?.length ?? 0))
+
+  function toggleSelectAll() {
+    if (isAllSelected) {
+      setSelectedAssigneeIds([defaultAssigneeId || assignees?.[0]?.id || 'all'])
+    } else {
+      setSelectedAssigneeIds(['all'])
+    }
+  }
+
+  function toggleMember(id: string) {
+    if (!assignees || assignees.length === 0) return
+    if (isAllSelected) {
+      const remaining = assignees.map((a) => a.id).filter((mid) => mid !== id)
+      setSelectedAssigneeIds(remaining.length > 0 ? remaining : [id])
+    } else if (selectedAssigneeIds.includes(id)) {
+      if (selectedAssigneeIds.length <= 1) return // Keep at least one
+      setSelectedAssigneeIds(selectedAssigneeIds.filter((mid) => mid !== id))
+    } else {
+      const next = [...selectedAssigneeIds, id]
+      if (next.length === assignees.length) {
+        setSelectedAssigneeIds(['all'])
+      } else {
+        setSelectedAssigneeIds(next)
+      }
+    }
+  }
+
+  const assigneeButtonLabel = (() => {
+    if (isAllSelected) return 'All Members'
+    if (selectedAssigneeIds.length === 1) {
+      const opt = assignees?.find((a) => a.id === selectedAssigneeIds[0])
+      return opt ? opt.label : '1 member'
+    }
+    return `${selectedAssigneeIds.length} members`
+  })()
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -57,15 +118,23 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
       if (pendingTag && !allTags.some((t) => t.toLowerCase() === pendingTag.toLowerCase()) && allTags.length < 15) {
         allTags.push(pendingTag)
       }
+
+      const finalAssigneeIds = isAllSelected
+        ? ['all']
+        : selectedAssigneeIds.length > 0
+          ? selectedAssigneeIds
+          : [defaultAssigneeId || 'all']
+
       const saved = await onAdd(
         text,
         priority,
         dueDate || null,
         dueTime || null,
-        assigneeId || undefined,
+        finalAssigneeIds[0],
         allTags.length > 0 ? allTags : undefined,
         category,
         repeatedTask,
+        finalAssigneeIds,
       )
       if (!saved) {
         setAddError('Could not add this task. Check your connection and try again.')
@@ -78,6 +147,8 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
       setRepeatedTask('None')
       setDueDate('')
       setDueTime('')
+      setSelectedAssigneeIds(defaultAssigneeId ? [defaultAssigneeId] : ['all'])
+      setAssigneeDropdownOpen(false)
       setTags([])
       setTagInput('')
       textRef.current?.focus()
@@ -201,23 +272,93 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
         </label>
 
         {/* Assignee for Team Tasks */}
-        {assignees && assignees.length > 1 && (
-          <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
-            <UsersIcon size={13} className="text-soft" />
-            <span className="text-[11px] font-medium text-faint">Assign to:</span>
-            <select
-              value={assigneeId}
-              onChange={(event) => setAssigneeId(event.target.value)}
-              aria-label="Assign task to"
-              className="max-w-36 cursor-pointer bg-transparent text-xs font-semibold text-ink outline-none"
+        {assignees && assignees.length > 0 && (
+          <div className="relative" ref={assigneeDropdownRef}>
+            <button
+              type="button"
+              onClick={() => setAssigneeDropdownOpen((prev) => !prev)}
+              aria-expanded={assigneeDropdownOpen}
+              aria-haspopup="listbox"
+              className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover cursor-pointer"
             >
-              {assignees.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <UsersIcon size={13} className="text-accent flex-none" />
+              <span className="text-[11px] font-medium text-faint">Assign:</span>
+              <span className="text-xs font-semibold text-ink max-w-[150px] truncate">
+                {assigneeButtonLabel}
+              </span>
+              <ChevronDownIcon
+                size={12}
+                className={`text-faint transition-transform duration-200 ${assigneeDropdownOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {assigneeDropdownOpen && (
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                className="absolute left-0 top-full z-40 mt-1.5 w-64 rounded-xl border border-line bg-surface p-2 shadow-xl"
+              >
+                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-faint">
+                  Assign Task To
+                </div>
+
+                {/* Option 1: All Members */}
+                <button
+                  type="button"
+                  onClick={toggleSelectAll}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition hover:bg-hover cursor-pointer text-left"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] font-bold ${
+                        isAllSelected
+                          ? 'border-accent bg-accent text-white'
+                          : 'border-line bg-sunken text-transparent'
+                      }`}
+                    >
+                      ✓
+                    </span>
+                    <span className={isAllSelected ? 'text-accent font-bold' : 'text-ink'}>
+                      All Members (Everyone)
+                    </span>
+                  </div>
+                  <span className="chip text-[10px] px-1.5 py-0 bg-accent-soft text-accent-ink">
+                    {assignees.length}
+                  </span>
+                </button>
+
+                <div className="my-1 border-t border-line" />
+
+                {/* Individual Members */}
+                <div className="max-h-48 overflow-y-auto space-y-0.5">
+                  {assignees.map((opt) => {
+                    const isChecked = isAllSelected || selectedAssigneeIds.includes(opt.id)
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => toggleMember(opt.id)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition hover:bg-hover cursor-pointer text-left"
+                      >
+                        <span
+                          className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] font-bold ${
+                            isChecked
+                              ? 'border-accent bg-accent text-white'
+                              : 'border-line bg-sunken text-transparent'
+                          }`}
+                        >
+                          ✓
+                        </span>
+                        <span className={`truncate flex-1 ${isChecked ? 'font-semibold text-ink' : 'text-soft'}`}>
+                          {opt.label}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Tags Input */}

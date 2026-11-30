@@ -13,7 +13,7 @@ import type {
   TeamTask,
 } from '../types'
 import { useTeamBoard } from '../hooks/useTeamBoard'
-import { canEditTeamTask, canTrackTeamTask, memberLabel } from '../lib/team'
+import { canEditTeamTask, canTrackTeamTask, formatAssigneeNames, memberLabel } from '../lib/team'
 import {
   calculateSubtaskProgress,
   countTasks,
@@ -115,7 +115,13 @@ export function TeamPage({
     () =>
       assigneeFilter === 'all'
         ? board.tasks
-        : board.tasks.filter((task) => task.assigneeId === assigneeFilter),
+        : board.tasks.filter((task) => {
+            const teamTask = task as TeamTask
+            const ids = teamTask.assigneeIds && teamTask.assigneeIds.length > 0
+              ? teamTask.assigneeIds
+              : [teamTask.assigneeId]
+            return ids.includes('all') || ids.includes(assigneeFilter)
+          }),
     [board.tasks, assigneeFilter],
   )
 
@@ -136,13 +142,21 @@ export function TeamPage({
     tags?: string[],
     category?: string,
     repeatedTask?: RecurrenceCadence,
+    assigneeIds?: string[],
   ): Promise<boolean> {
+    const finalAssigneeIds =
+      assigneeIds && assigneeIds.length > 0
+        ? assigneeIds
+        : assigneeId
+          ? [assigneeId]
+          : [userId]
     return board.addTask({
       text,
       priority,
       dueDate,
       dueTime,
-      assigneeId: assigneeId ?? userId,
+      assigneeId: finalAssigneeIds[0],
+      assigneeIds: finalAssigneeIds,
       tags,
       category,
       repeatedTask,
@@ -182,23 +196,44 @@ export function TeamPage({
 
   const renderMeta = (task: Task) => {
     const teamTask = task as TeamTask
-    const assignee = teamTask.assigneeId === userId ? 'you' : labelFor(teamTask.assigneeId)
-    const by = teamTask.createdBy === teamTask.assigneeId ? '' : ` · by ${labelFor(teamTask.createdBy)}`
+    const assigneeText = formatAssigneeNames(teamTask, team, userId)
+    const createdByLabel =
+      teamTask.createdBy === userId ? 'you' : labelFor(teamTask.createdBy)
+    const isSelfCreatedAndAssigned =
+      teamTask.createdBy === userId &&
+      teamTask.assigneeIds?.length === 1 &&
+      teamTask.assigneeIds[0] === userId
+    const by =
+      teamTask.createdBy && !isSelfCreatedAndAssigned
+        ? ` · by ${createdByLabel}`
+        : ''
     return (
-      <span className="flex items-center gap-1">
+      <span className="flex items-center gap-1.5 flex-wrap">
         <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-        <span>{assignee}{by}</span>
+        <span className="font-semibold text-accent-ink">{assigneeText}</span>
+        {by && <span className="text-faint text-[11px]">{by}</span>}
       </span>
     )
   }
 
-  const reassignFor = isHost
-    ? (task: Task): ReassignControl => ({
-        options: assignees,
-        value: (task as TeamTask).assigneeId,
-        onChange: (personId) => board.updateTask(task.id, { assigneeId: personId }),
-      })
-    : undefined
+  const reassignFor = (task: Task): ReassignControl => {
+    const teamTask = task as TeamTask
+    return {
+      options: assignees,
+      value: teamTask.assigneeId,
+      values: teamTask.assigneeIds,
+      onChange: (personId) =>
+        board.updateTask(task.id, {
+          assigneeId: personId,
+          assigneeIds: [personId],
+        }),
+      onMultiChange: (personIds) =>
+        board.updateTask(task.id, {
+          assigneeIds: personIds,
+          assigneeId: personIds[0] || userId,
+        }),
+    }
+  }
 
   async function runAction(action: () => Promise<unknown>, successMessage?: string) {
     setBusy(true)
@@ -523,7 +558,7 @@ export function TeamPage({
 
           <AddTaskForm
             onAdd={handleAdd}
-            assignees={isHost ? assignees : undefined}
+            assignees={assignees}
             defaultAssigneeId={userId}
           />
 

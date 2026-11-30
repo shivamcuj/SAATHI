@@ -35,6 +35,7 @@ const TEAM_TASK_CREATE_KEYS = new Set([
   'notes',
   'progress',
   'assigneeId',
+  'assigneeIds',
   'dueAt',
   'dueTimeZone',
   'subtasks',
@@ -577,7 +578,55 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
   }
 
   function canEditTask(team, task, userId) {
-    return team.ownerId === userId || task.assigneeId === userId
+    if (team.ownerId === userId || task.createdBy === userId) return true
+    if (task.assigneeId === 'all' || task.assigneeId === userId) return true
+    if (Array.isArray(task.assigneeIds)) {
+      return task.assigneeIds.includes('all') || task.assigneeIds.includes(userId)
+    }
+    return false
+  }
+
+  function canDeleteTask(team, task, userId) {
+    return memberIds(team.id).has(userId)
+  }
+
+  function validateAssigneeIds(teamId, assigneeIds, fallbackAssigneeId) {
+    if (assigneeIds === undefined) {
+      if (fallbackAssigneeId !== undefined) {
+        if (typeof fallbackAssigneeId !== 'string' || !fallbackAssigneeId) {
+          throw httpError(422, 'Assignee must be a non-empty string')
+        }
+        if (fallbackAssigneeId === 'all') return ['all']
+        if (!memberIds(teamId).has(fallbackAssigneeId)) {
+          throw httpError(400, 'That person is not on this team')
+        }
+        return [fallbackAssigneeId]
+      }
+      return undefined
+    }
+
+    if (!Array.isArray(assigneeIds)) {
+      throw httpError(422, 'Assignees must be an array')
+    }
+    if (assigneeIds.length === 0) {
+      throw httpError(422, 'At least one assignee is required')
+    }
+    const validMemberIds = memberIds(teamId)
+    const normalized = []
+    for (const id of assigneeIds) {
+      if (typeof id !== 'string' || !id) {
+        throw httpError(422, 'Each assignee must be a non-empty string')
+      }
+      if (id === 'all') {
+        if (!normalized.includes('all')) normalized.push('all')
+      } else {
+        if (!validMemberIds.has(id)) {
+          throw httpError(400, `Person ${id} is not on this team`)
+        }
+        if (!normalized.includes(id)) normalized.push(id)
+      }
+    }
+    return normalized
   }
 
   /** Any team member may tick a task, move its progress bar, or check off subtasks. */
@@ -588,7 +637,6 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
   }
 
   function patchTeamTask(team, task, body, user) {
-    const host = team.ownerId === user.id
     const next = { ...task }
 
     if (body.text !== undefined) next.text = validateText(body.text)
@@ -632,12 +680,12 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     next.progress = progress
     next.done = progress === 100
 
-    if (body.assigneeId !== undefined) {
-      if (!host) throw httpError(403, 'Only the team host can reassign tasks')
-      if (typeof body.assigneeId !== 'string' || !memberIds(team.id).has(body.assigneeId)) {
-        throw httpError(400, 'That person is not on this team')
+    if (body.assigneeIds !== undefined || body.assigneeId !== undefined) {
+      const validated = validateAssigneeIds(team.id, body.assigneeIds, body.assigneeId)
+      if (validated) {
+        next.assigneeIds = validated
+        next.assigneeId = validated[0] || user.id
       }
-      next.assigneeId = body.assigneeId
     }
 
     const dueAt = validateDueAt(body.dueAt, nextDueDate, nextDueTime)
@@ -848,7 +896,12 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           for (const team of db.teams) {
             if (!membershipFor(team.id, user.id)) continue
             for (const task of db.teamTasks[team.id] ?? []) {
-              if (task.assigneeId !== user.id) continue
+              const isAssigned =
+                task.assigneeId === user.id ||
+                task.assigneeId === 'all' ||
+                task.assigneeIds?.includes('all') ||
+                task.assigneeIds?.includes(user.id)
+              if (!isAssigned) continue
               assigned.push({ ...task, teamId: team.id, teamName: team.name })
             }
           }
@@ -1046,6 +1099,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         // Keep their work on the board, but free it up for reassignment.
         for (const task of db.teamTasks[team.id] ?? []) {
           if (task.assigneeId === targetId) task.assigneeId = team.ownerId
+          if (Array.isArray(task.assigneeIds)) {
+            task.assigneeIds = task.assigneeIds.filter((id) => id !== targetId)
+            if (task.assigneeIds.length === 0) task.assigneeIds = [team.ownerId]
+            task.assigneeId = task.assigneeIds[0]
+          }
         }
         store.save()
         send(res, 200, { team: teamView(team, user.id) })
@@ -1088,6 +1146,11 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         )
         for (const task of db.teamTasks[team.id] ?? []) {
           if (task.assigneeId === user.id) task.assigneeId = team.ownerId
+          if (Array.isArray(task.assigneeIds)) {
+            task.assigneeIds = task.assigneeIds.filter((id) => id !== user.id)
+            if (task.assigneeIds.length === 0) task.assigneeIds = [team.ownerId]
+            task.assigneeId = task.assigneeIds[0]
+          }
         }
         store.save()
         send(res, 200, { ok: true })
@@ -1112,21 +1175,13 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           const body = await readJsonBody(req)
           assertObjectBody(body)
           assertKnownKeys(body, TEAM_TASK_CREATE_KEYS)
-          const host = team.ownerId === user.id
 
-          let assigneeId = user.id
-          if (body.assigneeId !== undefined) {
-            if (typeof body.assigneeId !== 'string' || !body.assigneeId) {
-              throw httpError(422, 'Assignee must be a non-empty string')
-            }
-            if (body.assigneeId !== user.id) {
-              if (!host) throw httpError(403, 'Only the team host can assign tasks to other people')
-              if (!memberIds(team.id).has(body.assigneeId)) {
-                throw httpError(400, 'That person is not on this team')
-              }
-            }
-            assigneeId = body.assigneeId
+          let assigneeIds = [user.id]
+          if (body.assigneeIds !== undefined || body.assigneeId !== undefined) {
+            const validated = validateAssigneeIds(team.id, body.assigneeIds, body.assigneeId)
+            if (validated) assigneeIds = validated
           }
+          const assigneeId = assigneeIds[0] || user.id
 
           const text = validateText(body.text)
           const priority = body.priority === undefined ? 'medium' : validatePriority(body.priority)
@@ -1156,6 +1211,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             version: 1,
             createdBy: user.id,
             assigneeId,
+            assigneeIds,
             updatedAt: now,
           }
           const dueAt = validateDueAt(body.dueAt, dueDate, dueTime)
@@ -1224,8 +1280,8 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         }
 
         if (req.method === 'DELETE') {
-          if (!canEditTask(team, task, user.id)) {
-            throw httpError(403, 'Only the assignee or the team host can delete this task')
+          if (!canDeleteTask(team, task, user.id)) {
+            throw httpError(403, 'Only team members can delete this task')
           }
           db.teamTasks[team.id] = tasks.filter((entry) => entry.id !== task.id)
           bumpTeamRevision(team.id)
