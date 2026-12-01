@@ -254,8 +254,17 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
         </label>
 
         {/* Recurrence Selector */}
-        <label className="flex items-center gap-2 rounded-xl border border-line bg-sunken/60 px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover">
-          <ClockIcon size={13} className="text-soft" />
+        <label
+          className={`flex items-center gap-2 rounded-xl border px-3 py-1.5 shadow-2xs transition-colors hover:bg-hover ${
+            repeatedTask !== 'None'
+              ? 'border-accent/40 bg-accent-soft/50 text-accent-ink'
+              : 'border-line bg-sunken/60'
+          }`}
+        >
+          <ClockIcon
+            size={13}
+            className={repeatedTask !== 'None' ? 'text-accent' : 'text-soft'}
+          />
           <span className="text-[11px] font-medium text-faint">Repeat:</span>
           <select
             value={repeatedTask}

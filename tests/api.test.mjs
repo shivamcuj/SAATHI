@@ -444,3 +444,58 @@ describe('multi-member assignment and team task deletion', () => {
     expect(repeatDeleteRes.status).toBe(200)
   })
 })
+
+describe('recurring tasks rollover in API', () => {
+  it('rolls over a completed Daily task from yesterday on GET /api/tasks without duplicating', async () => {
+    const cookie = await register('daily-streak@example.com')
+
+    const d = new Date()
+    d.setDate(d.getDate() - 1)
+    const yesterday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const nowDate = new Date()
+    const today = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`
+
+    const saved = await call('/api/tasks', {
+      method: 'PUT',
+      cookie,
+      headers: { 'If-Match': '"0"' },
+      body: {
+        tasks: [
+          {
+            id: 'TSK-38916',
+            taskId: 'TSK-38916',
+            text: 'Matiks Streak On Samsung',
+            priority: 'high',
+            dueDate: null,
+            dueTime: null,
+            progress: 100,
+            done: true,
+            completedAt: yesterday,
+            repeatedTask: 'Daily',
+            notes: '',
+            createdAt: d.getTime(),
+          },
+        ],
+      },
+    })
+    expect(saved.status).toBe(200)
+
+    const fetched1 = await call('/api/tasks', { cookie })
+    expect(fetched1.status).toBe(200)
+    expect(fetched1.json.tasks).toHaveLength(2)
+
+    const completedParent = fetched1.json.tasks.find((t) => t.id === 'TSK-38916')
+    const todayChild = fetched1.json.tasks.find((t) => t.id !== 'TSK-38916')
+    expect(completedParent.recurrenceSpawned).toBe(true)
+    expect(todayChild.text).toBe('Matiks Streak On Samsung')
+    expect(todayChild.done).toBe(false)
+    expect(todayChild.dueDate).toBe(today)
+    expect(todayChild.repeatedTask).toBe('Daily')
+    expect(todayChild.recurrenceId).toBe('TSK-38916')
+
+    // Fetching again must NOT create a third copy
+    const fetched2 = await call('/api/tasks', { cookie })
+    expect(fetched2.status).toBe(200)
+    expect(fetched2.json.tasks).toHaveLength(2)
+  })
+})

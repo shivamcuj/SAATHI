@@ -12,13 +12,17 @@ import {
   generateTaskId,
   getAllTags,
   getTagColor,
+  getTaskStreak,
   isOverdue,
+  nextRecurrenceDate,
   normalizeDeadline,
   parseDateKey,
   parseTasks,
   removeTag,
+  rolloverRecurringTasks,
   setTaskDeadline,
   setTaskProgress,
+  setTaskRecurrence,
   setTaskTags,
   shiftTaskDeadline,
   toggleSubtask,
@@ -417,5 +421,85 @@ describe('v2 task telemetry & AI dataset', () => {
 
     const randomId = generateTaskId()
     expect(randomId).toMatch(/^TSK-\d{5}$/)
+  })
+})
+
+describe('recurring tasks & streak rollover', () => {
+  it('spawns today occurrence when a Daily task was completed yesterday and stays idempotent', () => {
+    const yesterdayTask = task({
+      id: 'TSK-38916',
+      taskId: 'TSK-38916',
+      text: 'Matiks Streak On Samsung',
+      done: true,
+      progress: 100,
+      completedAt: '2026-11-30',
+      repeatedTask: 'Daily',
+      subtasks: [{ id: 's1', text: 'Complete daily challenge', done: true }],
+      tags: ['streak'],
+      createdAt: new Date(2026, 10, 30, 9, 20, 0).getTime(),
+    })
+
+    const today = new Date(2026, 11, 1, 9, 50, 0)
+    const first = rolloverRecurringTasks([yesterdayTask], today)
+    expect(first.changed).toBe(true)
+    expect(first.tasks).toHaveLength(2)
+
+    const parent = first.tasks[0]
+    const child = first.tasks[1]
+    expect(parent.done).toBe(true)
+    expect(parent.recurrenceSpawned).toBe(true)
+    expect(parent.recurrenceId).toBe('TSK-38916')
+
+    expect(child.id).not.toBe(parent.id)
+    expect(child.text).toBe('Matiks Streak On Samsung')
+    expect(child.done).toBe(false)
+    expect(child.progress).toBe(0)
+    expect(child.dueDate).toBe('2026-12-01')
+    expect(child.repeatedTask).toBe('Daily')
+    expect(child.recurrenceId).toBe('TSK-38916')
+    expect(child.subtasks?.[0].done).toBe(false)
+    expect(getTaskStreak(first.tasks, child)).toBe(1)
+
+    // Running rollover again on the same day must not create duplicates
+    const second = rolloverRecurringTasks(first.tasks, today)
+    expect(second.changed).toBe(false)
+    expect(second.tasks).toHaveLength(2)
+  })
+
+  it('does not spawn tomorrow occurrence on the same day the task was completed', () => {
+    const completedToday = task({
+      id: 'TSK-00501',
+      text: 'Duolingo Streak',
+      done: true,
+      progress: 100,
+      dueDate: '2026-12-01',
+      completedAt: '2026-12-01',
+      repeatedTask: 'Daily',
+      createdAt: new Date(2026, 11, 1, 8, 0, 0).getTime(),
+    })
+
+    const sameDay = rolloverRecurringTasks([completedToday], new Date(2026, 11, 1, 21, 0, 0))
+    expect(sameDay.changed).toBe(false)
+    expect(sameDay.tasks).toHaveLength(1)
+
+    const nextDay = rolloverRecurringTasks(sameDay.tasks, new Date(2026, 11, 2, 7, 0, 0))
+    expect(nextDay.changed).toBe(true)
+    expect(nextDay.tasks).toHaveLength(2)
+    expect(nextDay.tasks[1].dueDate).toBe('2026-12-02')
+  })
+
+  it('computes Weekly, Bi-weekly, and Monthly next recurrence dates accurately', () => {
+    expect(nextRecurrenceDate('2026-11-30', 'Daily')).toBe('2026-12-01')
+    expect(nextRecurrenceDate('2026-11-30', 'Weekly')).toBe('2026-12-07')
+    expect(nextRecurrenceDate('2026-11-30', 'Bi-weekly')).toBe('2026-12-14')
+    expect(nextRecurrenceDate('2026-01-31', 'Monthly')).toBe('2026-02-28')
+    expect(nextRecurrenceDate('2026-11-30', 'None')).toBeNull()
+  })
+
+  it('allows updating recurrence cadence on existing tasks via setTaskRecurrence', () => {
+    const initial = [task({ id: 'TSK-00010', repeatedTask: 'None' })]
+    const updated = setTaskRecurrence(initial, 'TSK-00010', 'Daily')
+    expect(updated[0].repeatedTask).toBe('Daily')
+    expect(updated[0].recurrenceId).toBe('TSK-00010')
   })
 })

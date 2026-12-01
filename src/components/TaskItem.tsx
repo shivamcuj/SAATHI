@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react'
-import type { Priority, ReassignControl, ShiftReason, Subtask, Task, TaskIssue } from '../types'
+import { RECURRENCE_OPTIONS } from '../types'
+import type { Priority, ReassignControl, RecurrenceCadence, ShiftReason, Subtask, Task, TaskIssue } from '../types'
 import {
   calculateSubtaskProgress,
   formatDateTime,
@@ -46,6 +47,10 @@ interface TaskItemProps {
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
   /** Updates tags on the task. */
   onTags?: (id: string, tags: string[]) => void
+  /** Updates recurrence cadence (`None`, `Daily`, `Weekly`, `Bi-weekly`, `Monthly`). */
+  onRecurrence?: (id: string, repeatedTask: RecurrenceCadence) => void
+  /** Number of completed occurrences in this recurring task's streak. */
+  streakCount?: number
   /** Triggered when clicking a tag chip in the task row to filter by that tag. */
   onTagClick?: (tag: string) => void
   /** Triggered when clicking a category chip in the task row to filter by that category. */
@@ -92,6 +97,8 @@ export function TaskItem({
   onShiftDeadline,
   onSubtasks,
   onTags,
+  onRecurrence,
+  streakCount = 0,
   onTagClick,
   onCategoryClick,
   readOnly = false,
@@ -343,10 +350,15 @@ export function TaskItem({
 
               {task.repeatedTask && task.repeatedTask !== 'None' && (
                 <span
-                  title={`Recurrence: ${task.repeatedTask}`}
-                  className="chip gap-1 bg-sunken font-semibold text-soft shadow-2xs text-[11px]"
+                  title={`Recurrence: ${task.repeatedTask}${streakCount > 0 ? ` · ${streakCount} completed` : ''}`}
+                  className="chip gap-1 bg-accent-soft/70 font-semibold text-accent-ink shadow-2xs text-[11px]"
                 >
                   <span>⟳ {task.repeatedTask}</span>
+                  {streakCount > 0 && (
+                    <span className="ml-0.5 rounded-full bg-surface/80 px-1.5 py-0 text-[10px] font-bold text-ink">
+                      🔥 {streakCount}
+                    </span>
+                  )}
                 </span>
               )}
 
@@ -879,7 +891,24 @@ export function TaskItem({
                 </span>
               </Detail>
               <Detail label="Recurrence">
-                <span>{task.repeatedTask || 'None'}</span>
+                {!readOnly && onRecurrence ? (
+                  <select
+                    value={task.repeatedTask || 'None'}
+                    onChange={(event) =>
+                      onRecurrence(task.id, event.target.value as RecurrenceCadence)
+                    }
+                    aria-label="Task recurrence"
+                    className="field w-auto cursor-pointer px-2.5 py-1 text-xs font-semibold"
+                  >
+                    {RECURRENCE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span>{task.repeatedTask || 'None'}</span>
+                )}
               </Detail>
               <Detail label="Telemetry ID">
                 <span className="font-mono text-xs text-soft">{displayTaskId}</span>

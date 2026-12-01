@@ -92,6 +92,10 @@ export interface Task {
   deadline?: string | null
   completedAt?: string | null
   repeatedTask?: RecurrenceCadence
+  /** Groups occurrences belonging to the same recurring task series. */
+  recurrenceId?: string | null
+  /** Marks a completed recurring occurrence once the next cycle has been spawned. */
+  recurrenceSpawned?: boolean
   shiftCount?: number
   shiftDays?: number
   shiftReason?: ShiftReason | string | null

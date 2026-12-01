@@ -239,6 +239,7 @@ export function createTask(
     progress: 0,
     notes: '',
     repeatedTask,
+    ...(repeatedTask !== 'None' ? { recurrenceId: id } : {}),
     shiftCount: 0,
     shiftDays: 0,
     shiftReason: 'None',
@@ -557,6 +558,195 @@ export function dateKey(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
+}
+
+/** Shifts a `YYYY-MM-DD` key forward by `days` calendar days without timezone drift. */
+export function addDaysToDateKey(dateStr: string, days: number): string | null {
+  const parts = dateStr.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null
+  const dt = new Date(parts[0], parts[1] - 1, parts[2] + days)
+  if (Number.isNaN(dt.getTime())) return null
+  return dateKey(dt)
+}
+
+/** Shifts a `YYYY-MM-DD` key forward by `months`, clamping to month end when needed. */
+export function addMonthsToDateKey(dateStr: string, months: number): string | null {
+  const parts = dateStr.split('-').map(Number)
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return null
+  const [year, month, day] = parts
+  const targetMonthIndex = month - 1 + months
+  const lastDayOfTargetMonth = new Date(year, targetMonthIndex + 1, 0).getDate()
+  const clampedDay = Math.min(day, lastDayOfTargetMonth)
+  const dt = new Date(year, targetMonthIndex, clampedDay)
+  if (Number.isNaN(dt.getTime())) return null
+  return dateKey(dt)
+}
+
+/** Computes the next due date key for a recurring task based on its cadence. */
+export function nextRecurrenceDate(
+  anchorDate: string,
+  cadence: RecurrenceCadence | undefined,
+): string | null {
+  switch (cadence) {
+    case 'Daily':
+      return addDaysToDateKey(anchorDate, 1)
+    case 'Weekly':
+      return addDaysToDateKey(anchorDate, 7)
+    case 'Bi-weekly':
+      return addDaysToDateKey(anchorDate, 14)
+    case 'Monthly':
+      return addMonthsToDateKey(anchorDate, 1)
+    default:
+      return null
+  }
+}
+
+/** Updates a task's recurrence cadence, assigning a stable series ID when enabled. */
+export function setTaskRecurrence(
+  tasks: Task[],
+  id: string,
+  repeatedTask: RecurrenceCadence,
+): Task[] {
+  return tasks.map((task) => {
+    if (task.id !== id) return task
+    if (repeatedTask === 'None') {
+      return {
+        ...task,
+        repeatedTask: 'None',
+        recurrenceSpawned: false,
+      }
+    }
+    return {
+      ...task,
+      repeatedTask,
+      recurrenceId: task.recurrenceId ?? task.id,
+    }
+  })
+}
+
+function uniqueTaskId(existingIds: Set<string>): string {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const candidate = generateTaskId()
+    if (!existingIds.has(candidate)) {
+      existingIds.add(candidate)
+      return candidate
+    }
+  }
+  const fallback = generateTaskId()
+  existingIds.add(fallback)
+  return fallback
+}
+
+/**
+ * Generates today's next pending occurrence for completed recurring tasks whose
+ * next cycle has arrived (e.g. a Daily task completed yesterday spawns today).
+ */
+export function rolloverRecurringTasks(
+  tasks: Task[],
+  now: Date = new Date(),
+): { tasks: Task[]; changed: boolean } {
+  const today = dateKey(now)
+  const existingIds = new Set(tasks.map((t) => t.id))
+  const working: Task[] = tasks.map((t) => ({ ...t }))
+  const spawned: Task[] = []
+  let changed = false
+
+  for (let i = 0; i < working.length; i++) {
+    const task = working[i]
+    const cadence = task.repeatedTask
+    if (!cadence || cadence === 'None') continue
+    if (!task.done || task.recurrenceSpawned) continue
+
+    const completedKey =
+      task.completedAt && parseDateKey(task.completedAt) ? task.completedAt : null
+    // Never spawn a second occurrence on the same calendar day the task was completed.
+    if (completedKey && completedKey >= today) continue
+
+    const createdKey = dateKey(new Date(task.createdAt))
+    const anchor =
+      task.dueDate && completedKey
+        ? task.dueDate > completedKey
+          ? task.dueDate
+          : completedKey
+        : task.dueDate ?? completedKey ?? createdKey
+
+    const nextDue = nextRecurrenceDate(anchor, cadence)
+    if (!nextDue || nextDue > today) continue
+
+    const seriesId = task.recurrenceId ?? task.id
+    const allCurrent = [...working, ...spawned]
+    const alreadyActiveForCycle = allCurrent.some((other) => {
+      if (other.id === task.id) return false
+      const otherSeries = other.recurrenceId ?? other.id
+      const sameSeries = task.recurrenceId
+        ? otherSeries === seriesId
+        : otherSeries === seriesId ||
+          (other.text.trim().toLowerCase() === task.text.trim().toLowerCase() &&
+            other.repeatedTask === cadence)
+      if (!sameSeries) return false
+      if (!other.done) return true
+      if (other.dueDate && other.dueDate >= today) return true
+      if (other.completedAt && other.completedAt >= today) return true
+      return false
+    })
+
+    working[i] = {
+      ...task,
+      recurrenceId: seriesId,
+      recurrenceSpawned: true,
+    }
+    changed = true
+
+    if (alreadyActiveForCycle) continue
+
+    const newIdValue = uniqueTaskId(existingIds)
+    const deadline = normalizeDeadline(today, task.dueTime)
+    const resetSubtasks = task.subtasks?.map((sub) => ({ ...sub, done: false }))
+
+    spawned.push({
+      id: newIdValue,
+      taskId: newIdValue,
+      text: task.text,
+      category: task.category ?? 'Software Engineering',
+      done: false,
+      priority: task.priority,
+      ...deadline,
+      originalDueDate: today,
+      deadline: today,
+      progress: 0,
+      notes: task.notes ?? '',
+      ...(resetSubtasks && resetSubtasks.length > 0 ? { subtasks: resetSubtasks } : {}),
+      ...(task.tags && task.tags.length > 0 ? { tags: [...task.tags] } : {}),
+      repeatedTask: cadence,
+      recurrenceId: seriesId,
+      shiftCount: 0,
+      shiftDays: 0,
+      shiftReason: 'None',
+      createdAt: now.getTime() + spawned.length,
+    })
+  }
+
+  if (!changed) return { tasks, changed: false }
+  return { tasks: [...working, ...spawned], changed: true }
+}
+
+/** Counts completed occurrences in the same recurring task series. */
+export function getTaskStreak(tasks: Task[], task: Task): number {
+  if (!task.repeatedTask || task.repeatedTask === 'None') return 0
+  const seriesId = task.recurrenceId ?? task.id
+  const completedDates = new Set<string>()
+  for (const item of tasks) {
+    if (!item.done) continue
+    const itemSeries = item.recurrenceId ?? item.id
+    const sameSeries = task.recurrenceId
+      ? itemSeries === seriesId
+      : itemSeries === seriesId ||
+        (item.text.trim().toLowerCase() === task.text.trim().toLowerCase() &&
+          item.repeatedTask === task.repeatedTask)
+    if (!sameSeries) continue
+    completedDates.add(item.completedAt ?? dateKey(new Date(item.createdAt)))
+  }
+  return completedDates.size
 }
 
 /** Viewer's IANA zone, when the runtime provides one. */
@@ -978,6 +1168,13 @@ export function parseTasks(raw: unknown): Task[] | null {
     const id = rawId || (rawTaskId ? formatTaskId(rawTaskId) : generateTaskId())
     const taskId = formatTaskId(rawTaskId || id)
 
+    const recurrenceId =
+      typeof record.recurrenceId === 'string' && record.recurrenceId.trim()
+        ? record.recurrenceId
+        : undefined
+    const recurrenceSpawned =
+      typeof record.recurrenceSpawned === 'boolean' ? record.recurrenceSpawned : undefined
+
     return [
       {
         id,
@@ -992,6 +1189,8 @@ export function parseTasks(raw: unknown): Task[] | null {
         deadline: dateShifted ?? dueDate,
         completedAt: completedAt ?? (progress === 100 ? dateKey(new Date()) : null),
         repeatedTask,
+        ...(recurrenceId ? { recurrenceId } : {}),
+        ...(recurrenceSpawned !== undefined ? { recurrenceSpawned } : {}),
         shiftCount,
         shiftDays,
         shiftReason,

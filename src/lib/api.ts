@@ -311,6 +311,8 @@ export interface TeamTaskInput {
   tags?: string[]
   category?: string
   repeatedTask?: RecurrenceCadence
+  recurrenceId?: string | null
+  recurrenceSpawned?: boolean
 }
 
 export interface TeamTaskPatch {
@@ -329,6 +331,8 @@ export interface TeamTaskPatch {
   done?: boolean
   category?: string
   repeatedTask?: RecurrenceCadence
+  recurrenceId?: string | null
+  recurrenceSpawned?: boolean
   originalDueDate?: string | null
   deadline?: string | null
   dateShifted?: string | null

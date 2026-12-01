@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react'
-import type { Filter, ReassignControl, ShiftReason, Subtask, Task, TaskIssue } from '../types'
+import type {
+  Filter,
+  ReassignControl,
+  RecurrenceCadence,
+  ShiftReason,
+  Subtask,
+  Task,
+  TaskIssue,
+} from '../types'
 import { TaskItem } from './TaskItem'
 import {
   CalendarIcon,
@@ -24,6 +32,8 @@ interface TaskListProps {
   onShiftDeadline?: (id: string, newDueDate: string, reason: ShiftReason) => void
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
   onTags?: (id: string, tags: string[]) => void
+  onRecurrence?: (id: string, repeatedTask: RecurrenceCadence) => void
+  streakFor?: (task: Task) => number
   onTagClick?: (tag: string) => void
   onCategoryClick?: (category: string) => void
   /** Team boards use these to show ownership and enforce permissions. */
@@ -51,6 +61,8 @@ export function TaskList({
   onShiftDeadline,
   onSubtasks,
   onTags,
+  onRecurrence,
+  streakFor,
   onTagClick,
   onCategoryClick,
   renderMeta,
@@ -86,6 +98,8 @@ export function TaskList({
           onShiftDeadline={onShiftDeadline}
           onSubtasks={onSubtasks}
           onTags={onTags}
+          onRecurrence={onRecurrence}
+          streakCount={streakFor?.(task) ?? 0}
           onTagClick={onTagClick}
           onCategoryClick={onCategoryClick}
           readOnly={isReadOnly?.(task)}

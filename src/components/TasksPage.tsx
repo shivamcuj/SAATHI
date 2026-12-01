@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Filter, Priority, RecurrenceCadence, ShiftReason, SortBy, Task } from '../types'
 import { useNow } from '../context/NowContext'
 import { useAssignedTasks } from '../hooks/useAssignedTasks'
@@ -8,12 +8,16 @@ import {
   clearCompleted,
   countTasks,
   createTask,
+  dateKey,
   deleteTask,
   filterTasks,
   getAllTags,
+  getTaskStreak,
+  rolloverRecurringTasks,
   setTaskDeadline,
   setTaskNotes,
   setTaskProgress,
+  setTaskRecurrence,
   setTaskTags,
   shiftTaskDeadline,
   sortTasks,
@@ -55,6 +59,17 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const now = useNow()
+  const todayKey = dateKey(now)
+
+  // Roll over completed recurring tasks automatically if midnight passes while open.
+  useEffect(() => {
+    if (loading || loadError) return
+    setTasks((current) => {
+      const rolled = rolloverRecurringTasks(current, now)
+      return rolled.changed ? rolled.tasks : current
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayKey, loading, loadError])
 
   const availableTags = useMemo(() => getAllTags(tasks), [tasks])
   const availableCategories = useMemo(
@@ -201,11 +216,21 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
               current.map((task) => {
                 if (task.id !== id) return task
                 const { progress, done } = calculateSubtaskProgress(subtasks)
-                return { ...task, subtasks, progress, done }
+                return {
+                  ...task,
+                  subtasks,
+                  progress,
+                  done,
+                  completedAt: done ? (task.completedAt ?? dateKey(now)) : null,
+                }
               }),
             )
           }}
           onTags={(id, tags) => setTasks((current) => setTaskTags(current, id, tags))}
+          onRecurrence={(id, repeatedTask) =>
+            setTasks((current) => setTaskRecurrence(current, id, repeatedTask))
+          }
+          streakFor={(task) => getTaskStreak(tasks, task)}
           onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
           onCategoryClick={(category) => setSelectedCategory((prev) => (prev === category ? null : category))}
         />

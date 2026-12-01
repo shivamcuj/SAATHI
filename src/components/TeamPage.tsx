@@ -20,6 +20,7 @@ import {
   filterTasks,
   formatDateTime,
   getAllTags,
+  getTaskStreak,
   normalizeDeadline,
   sortTasks,
 } from '../lib/tasks'
@@ -625,6 +626,8 @@ export function TeamPage({
               board.updateTask(id, { subtasks, progress, done })
             }}
             onTags={(id, tags) => board.updateTask(id, { tags })}
+            onRecurrence={(id, repeatedTask) => board.updateTask(id, { repeatedTask })}
+            streakFor={(task) => getTaskStreak(board.tasks, task)}
             onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}

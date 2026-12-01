@@ -46,11 +46,170 @@ const TEAM_TASK_CREATE_KEYS = new Set([
   'deadline',
   'completedAt',
   'repeatedTask',
+  'recurrenceId',
+  'recurrenceSpawned',
   'shiftCount',
   'shiftDays',
   'shiftReason',
 ])
 const TEAM_TASK_PATCH_KEYS = new Set([...TEAM_TASK_CREATE_KEYS, 'done'])
+const RECURRENCE_CADENCES = new Set(['None', 'Daily', 'Weekly', 'Bi-weekly', 'Monthly'])
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function addDaysKey(dateStr, days) {
+  if (typeof dateStr !== 'string' || !DATE_RE.test(dateStr)) return null
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + days)
+  return Number.isNaN(dt.getTime()) ? null : localDateKey(dt)
+}
+
+function addMonthsKey(dateStr, months) {
+  if (typeof dateStr !== 'string' || !DATE_RE.test(dateStr)) return null
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const targetMonthIndex = m - 1 + months
+  const lastDay = new Date(y, targetMonthIndex + 1, 0).getDate()
+  const dt = new Date(y, targetMonthIndex, Math.min(d, lastDay))
+  return Number.isNaN(dt.getTime()) ? null : localDateKey(dt)
+}
+
+function nextRecurrenceKey(anchorDate, cadence) {
+  switch (cadence) {
+    case 'Daily':
+      return addDaysKey(anchorDate, 1)
+    case 'Weekly':
+      return addDaysKey(anchorDate, 7)
+    case 'Bi-weekly':
+      return addDaysKey(anchorDate, 14)
+    case 'Monthly':
+      return addMonthsKey(anchorDate, 1)
+    default:
+      return null
+  }
+}
+
+function uniqueServerTaskId(existingIds) {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const candidate = generateTaskId()
+    if (!existingIds.has(candidate)) {
+      existingIds.add(candidate)
+      return candidate
+    }
+  }
+  const fallback = generateTaskId()
+  existingIds.add(fallback)
+  return fallback
+}
+
+function rolloverRecurringTasksOnServer(tasks, now = new Date(), { isTeam = false } = {}) {
+  if (!Array.isArray(tasks) || tasks.length === 0) return { tasks: tasks ?? [], changed: false }
+  const today = localDateKey(now)
+  const existingIds = new Set(tasks.map((t) => t.id))
+  const working = tasks.map((t) => ({ ...t }))
+  const spawned = []
+  let changed = false
+
+  for (let i = 0; i < working.length; i++) {
+    const task = working[i]
+    const cadence = task.repeatedTask
+    if (!cadence || cadence === 'None' || !RECURRENCE_CADENCES.has(cadence)) continue
+    if (!task.done || task.recurrenceSpawned) continue
+
+    const completedKey =
+      typeof task.completedAt === 'string' && DATE_RE.test(task.completedAt)
+        ? task.completedAt
+        : null
+    if (completedKey && completedKey >= today) continue
+
+    const createdKey = localDateKey(new Date(task.createdAt || now.getTime()))
+    const dueKey =
+      typeof task.dueDate === 'string' && DATE_RE.test(task.dueDate) ? task.dueDate : null
+    const anchor =
+      dueKey && completedKey
+        ? dueKey > completedKey
+          ? dueKey
+          : completedKey
+        : dueKey ?? completedKey ?? createdKey
+
+    const nextDue = nextRecurrenceKey(anchor, cadence)
+    if (!nextDue || nextDue > today) continue
+
+    const seriesId = task.recurrenceId ?? task.id
+    const allCurrent = [...working, ...spawned]
+    const alreadyActiveForCycle = allCurrent.some((other) => {
+      if (other.id === task.id) return false
+      const otherSeries = other.recurrenceId ?? other.id
+      const sameSeries = task.recurrenceId
+        ? otherSeries === seriesId
+        : otherSeries === seriesId ||
+          (typeof other.text === 'string' &&
+            typeof task.text === 'string' &&
+            other.text.trim().toLowerCase() === task.text.trim().toLowerCase() &&
+            other.repeatedTask === cadence)
+      if (!sameSeries) return false
+      if (!other.done) return true
+      if (typeof other.dueDate === 'string' && other.dueDate >= today) return true
+      if (typeof other.completedAt === 'string' && other.completedAt >= today) return true
+      return false
+    })
+
+    working[i] = {
+      ...task,
+      recurrenceId: seriesId,
+      recurrenceSpawned: true,
+    }
+    changed = true
+
+    if (alreadyActiveForCycle) continue
+    if (working.length + spawned.length >= MAX_TASKS) continue
+
+    const newIdValue = uniqueServerTaskId(existingIds)
+    const nextCreatedAt = now.getTime() + spawned.length
+    const resetSubtasks = Array.isArray(task.subtasks)
+      ? task.subtasks.map((sub) => ({ ...sub, done: false }))
+      : undefined
+
+    const child = {
+      id: newIdValue,
+      taskId: newIdValue,
+      text: task.text,
+      done: false,
+      priority: task.priority ?? 'medium',
+      dueDate: today,
+      dueTime: task.dueTime ?? null,
+      progress: 0,
+      notes: task.notes ?? '',
+      createdAt: nextCreatedAt,
+      category: task.category ?? 'Software Engineering',
+      originalDueDate: today,
+      deadline: today,
+      repeatedTask: cadence,
+      recurrenceId: seriesId,
+      shiftCount: 0,
+      shiftDays: 0,
+      shiftReason: 'None',
+    }
+    if (resetSubtasks && resetSubtasks.length > 0) child.subtasks = resetSubtasks
+    if (Array.isArray(task.tags) && task.tags.length > 0) child.tags = [...task.tags]
+    if (isTeam) {
+      child.version = 1
+      child.createdBy = task.createdBy
+      child.assigneeId = task.assigneeId
+      if (Array.isArray(task.assigneeIds)) child.assigneeIds = [...task.assigneeIds]
+      child.updatedAt = nextCreatedAt
+    }
+
+    spawned.push(child)
+  }
+
+  if (!changed) return { tasks, changed: false }
+  return { tasks: [...working, ...spawned], changed: true }
+}
 
 function httpError(status, message, details = {}) {
   const error = new Error(message)
@@ -382,6 +541,10 @@ function validatePersonalTask(raw, index) {
   if (typeof raw.deadline === 'string') task.deadline = raw.deadline
   if (typeof raw.completedAt === 'string') task.completedAt = raw.completedAt
   if (typeof raw.repeatedTask === 'string') task.repeatedTask = raw.repeatedTask
+  if (typeof raw.recurrenceId === 'string' && raw.recurrenceId.trim()) {
+    task.recurrenceId = raw.recurrenceId.slice(0, 64)
+  }
+  if (typeof raw.recurrenceSpawned === 'boolean') task.recurrenceSpawned = raw.recurrenceSpawned
   if (typeof raw.shiftCount === 'number') task.shiftCount = raw.shiftCount
   if (typeof raw.shiftDays === 'number') task.shiftDays = raw.shiftDays
   if (typeof raw.shiftReason === 'string') task.shiftReason = raw.shiftReason.slice(0, 100)
@@ -692,6 +855,9 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     if (body.progress !== undefined) progress = validateProgress(body.progress)
     next.progress = progress
     next.done = progress === 100
+    next.completedAt = next.done
+      ? (typeof body.completedAt === 'string' ? body.completedAt : task.completedAt || localDateKey(new Date()))
+      : null
 
     if (body.assigneeIds !== undefined || body.assigneeId !== undefined) {
       const validated = validateAssigneeIds(team.id, body.assigneeIds, body.assigneeId)
@@ -715,7 +881,18 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     if (typeof body.dateShifted === 'string') next.dateShifted = body.dateShifted
     if (typeof body.deadline === 'string') next.deadline = body.deadline
     if (typeof body.completedAt === 'string') next.completedAt = body.completedAt
-    if (typeof body.repeatedTask === 'string') next.repeatedTask = body.repeatedTask
+    if (body.completedAt === null) next.completedAt = null
+    if (typeof body.repeatedTask === 'string') {
+      next.repeatedTask = RECURRENCE_CADENCES.has(body.repeatedTask) ? body.repeatedTask : 'None'
+      if (next.repeatedTask !== 'None' && !next.recurrenceId) {
+        next.recurrenceId = task.id
+      }
+      if (next.repeatedTask === 'None') {
+        next.recurrenceSpawned = false
+      }
+    }
+    if (typeof body.recurrenceId === 'string') next.recurrenceId = body.recurrenceId.slice(0, 64)
+    if (typeof body.recurrenceSpawned === 'boolean') next.recurrenceSpawned = body.recurrenceSpawned
     if (typeof body.shiftCount === 'number') next.shiftCount = body.shiftCount
     if (typeof body.shiftDays === 'number') next.shiftDays = body.shiftDays
     if (typeof body.shiftReason === 'string') next.shiftReason = body.shiftReason.slice(0, 100)
@@ -936,7 +1113,15 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             send(res, 401, { error: 'Not signed in' })
             return true
           }
-          const revision = db.revisions.personal[user.id] ?? 0
+          const currentTasks = db.tasks[user.id] ?? []
+          const rolled = rolloverRecurringTasksOnServer(currentTasks, new Date())
+          let revision = db.revisions.personal[user.id] ?? 0
+          if (rolled.changed) {
+            db.tasks[user.id] = rolled.tasks
+            revision += 1
+            db.revisions.personal[user.id] = revision
+            store.save()
+          }
           send(res, 200, { tasks: db.tasks[user.id] ?? [], revision })
           return true
         }
@@ -1180,6 +1365,13 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         const team = teamForMember(match[1], user.id)
 
         if (req.method === 'GET') {
+          const currentTasks = db.teamTasks[team.id] ?? []
+          const rolled = rolloverRecurringTasksOnServer(currentTasks, new Date(), { isTeam: true })
+          if (rolled.changed) {
+            db.teamTasks[team.id] = rolled.tasks
+            bumpTeamRevision(team.id)
+            store.save()
+          }
           send(res, 200, { tasks: db.teamTasks[team.id] ?? [] })
           return true
         }
@@ -1241,7 +1433,19 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           if (typeof body.dateShifted === 'string') task.dateShifted = body.dateShifted
           if (typeof body.deadline === 'string') task.deadline = body.deadline
           if (typeof body.completedAt === 'string') task.completedAt = body.completedAt
-          if (typeof body.repeatedTask === 'string') task.repeatedTask = body.repeatedTask
+          if (typeof body.repeatedTask === 'string') {
+            task.repeatedTask = RECURRENCE_CADENCES.has(body.repeatedTask) ? body.repeatedTask : 'None'
+            if (task.repeatedTask !== 'None') {
+              task.recurrenceId =
+                typeof body.recurrenceId === 'string' && body.recurrenceId.trim()
+                  ? body.recurrenceId.slice(0, 64)
+                  : newTaskId
+            }
+          }
+          if (typeof body.recurrenceId === 'string' && !task.recurrenceId) {
+            task.recurrenceId = body.recurrenceId.slice(0, 64)
+          }
+          if (typeof body.recurrenceSpawned === 'boolean') task.recurrenceSpawned = body.recurrenceSpawned
           if (typeof body.shiftCount === 'number') task.shiftCount = body.shiftCount
           if (typeof body.shiftDays === 'number') task.shiftDays = body.shiftDays
           if (typeof body.shiftReason === 'string') task.shiftReason = body.shiftReason.slice(0, 100)

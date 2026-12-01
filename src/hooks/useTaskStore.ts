@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Task } from '../types'
 import { ApiError, getTasks, parseRevision, parseTaskList, saveTasks } from '../lib/api'
 import { registerFlusher, type FlushOutcome } from '../lib/flush'
+import { rolloverRecurringTasks } from '../lib/tasks'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -74,10 +75,12 @@ export function useTaskStore() {
       revision.current = stored.revision
       const serialized = JSON.stringify(stored.tasks)
       lastSaved.current = serialized
-      latestTasks.current = stored.tasks
-      setTasks(stored.tasks)
+      const rolled = rolloverRecurringTasks(stored.tasks, new Date())
+      const nextTasks = rolled.changed ? rolled.tasks : stored.tasks
+      latestTasks.current = nextTasks
+      setTasks(nextTasks)
       try {
-        localStorage.setItem('saathi.offline.tasks', serialized)
+        localStorage.setItem('saathi.offline.tasks', JSON.stringify(nextTasks))
       } catch {}
       setSaveState('idle')
       setSaveError(null)
@@ -90,8 +93,10 @@ export function useTaskStore() {
           if (cached) {
             const parsed = parseTaskList(JSON.parse(cached))
             if (parsed.length > 0) {
-              latestTasks.current = parsed
-              setTasks(parsed)
+              const rolled = rolloverRecurringTasks(parsed, new Date())
+              const nextTasks = rolled.changed ? rolled.tasks : parsed
+              latestTasks.current = nextTasks
+              setTasks(nextTasks)
               setSaveState('idle')
               setSaveError(null)
               return
