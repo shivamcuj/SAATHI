@@ -23,6 +23,7 @@ const EMPTY_DB = () => ({
   memberships: [],
   teamInvites: [],
   teamTasks: {},
+  teamActivity: {},
   revisions: { personal: {}, teamTasks: {} },
 })
 
@@ -101,6 +102,7 @@ function normalizeDb(parsed) {
     memberships: asArray(source.memberships),
     teamInvites: asArray(source.teamInvites),
     teamTasks,
+    teamActivity: asObject(source.teamActivity),
     revisions: {
       personal: asObject(revisions.personal),
       teamTasks: asObject(revisions.teamTasks),

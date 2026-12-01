@@ -575,6 +575,22 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     db.revisions.teamTasks[teamId] = current + 1
   }
 
+  function recordTeamActivity(teamId, user, action, taskText, detail) {
+    if (!db.teamActivity) db.teamActivity = {}
+    const list = Array.isArray(db.teamActivity[teamId]) ? db.teamActivity[teamId] : []
+    const entry = {
+      id: randomUUID(),
+      teamId,
+      userId: user.id,
+      userEmail: user.email,
+      action,
+      ...(taskText ? { taskText: String(taskText).slice(0, 140) } : {}),
+      ...(detail ? { detail: String(detail).slice(0, 140) } : {}),
+      createdAt: Date.now(),
+    }
+    db.teamActivity[teamId] = [entry, ...list].slice(0, 50)
+  }
+
   function userFromRequest(req) {
     const token = readCookie(req.headers.cookie, COOKIE_NAME)
     if (!token) return null
@@ -1223,6 +1239,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           db.memberships = db.memberships.filter((entry) => entry.teamId !== team.id)
           db.teamInvites = db.teamInvites.filter((entry) => entry.teamId !== team.id)
           delete db.teamTasks[team.id]
+          if (db.teamActivity) delete db.teamActivity[team.id]
           store.save()
           send(res, 200, { ok: true })
           return true
@@ -1259,6 +1276,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
 
         if (existingUser) {
           db.memberships.push({ teamId: team.id, userId: existingUser.id, joinedAt: Date.now() })
+          recordTeamActivity(team.id, user, 'added member', undefined, email)
         } else {
           db.teamInvites.push({
             id: randomUUID(),
@@ -1453,11 +1471,24 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           tasks.push(task)
           db.teamTasks[team.id] = tasks
           bumpTeamRevision(team.id)
+          recordTeamActivity(team.id, user, 'created task', task.text)
           store.save()
 
           send(res, 201, { task })
           return true
         }
+      }
+
+      match = url.pathname.match(/^\/api\/teams\/([^/]+)\/activity$/)
+      if (match && req.method === 'GET') {
+        const user = userFromRequest(req)
+        if (!user) {
+          send(res, 401, { error: 'Not signed in' })
+          return true
+        }
+        const team = teamForMember(match[1], user.id)
+        send(res, 200, { activity: (db.teamActivity && db.teamActivity[team.id]) ?? [] })
+        return true
       }
 
       match = url.pathname.match(/^\/api\/teams\/([^/]+)\/tasks\/([^/]+)$/)
@@ -1500,6 +1531,30 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           tasks[index] = next
           db.teamTasks[team.id] = tasks
           bumpTeamRevision(team.id)
+
+          let action = 'updated task'
+          let detail
+          if (!task.done && next.done) {
+            action = 'completed task'
+          } else if (task.done && !next.done) {
+            action = 'reopened task'
+          } else if (body.shiftReason || (body.dueDate && body.dueDate !== task.dueDate)) {
+            action = 'shifted deadline'
+            detail = next.dueDate ? `due ${next.dueDate}` : undefined
+          } else if (body.assigneeIds !== undefined || body.assigneeId !== undefined) {
+            action = 'reassigned task'
+          } else if (body.progress !== undefined && body.progress !== task.progress) {
+            action = 'updated progress'
+            detail = `${next.progress}%`
+          } else if (body.priority !== undefined && body.priority !== task.priority) {
+            action = 'changed priority'
+            detail = next.priority
+          } else if (body.category !== undefined && body.category !== task.category) {
+            action = 'changed category'
+            detail = next.category
+          }
+          recordTeamActivity(team.id, user, action, next.text, detail)
+
           store.save()
           send(res, 200, { task: next }, { ETag: `"${next.version}"` })
           return true
@@ -1517,6 +1572,7 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             return true
           })
           bumpTeamRevision(team.id)
+          recordTeamActivity(team.id, user, 'deleted task', task.text)
           store.save()
           send(res, 200, { ok: true })
           return true

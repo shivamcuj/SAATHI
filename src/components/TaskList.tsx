@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type {
   Filter,
+  Priority,
   ReassignControl,
   RecurrenceCadence,
   ShiftReason,
@@ -33,7 +34,12 @@ interface TaskListProps {
   onSubtasks?: (id: string, subtasks: Subtask[]) => void
   onTags?: (id: string, tags: string[]) => void
   onRecurrence?: (id: string, repeatedTask: RecurrenceCadence) => void
+  onPriority?: (id: string, priority: Priority) => void
+  onCategory?: (id: string, category: string) => void
   streakFor?: (task: Task) => number
+  selectionMode?: boolean
+  selectedIds?: string[]
+  onSelectToggle?: (id: string) => void
   onTagClick?: (tag: string) => void
   onCategoryClick?: (category: string) => void
   /** Team boards use these to show ownership and enforce permissions. */
@@ -62,7 +68,12 @@ export function TaskList({
   onSubtasks,
   onTags,
   onRecurrence,
+  onPriority,
+  onCategory,
   streakFor,
+  selectionMode = false,
+  selectedIds,
+  onSelectToggle,
   onTagClick,
   onCategoryClick,
   renderMeta,
@@ -99,7 +110,12 @@ export function TaskList({
           onSubtasks={onSubtasks}
           onTags={onTags}
           onRecurrence={onRecurrence}
+          onPriority={onPriority}
+          onCategory={onCategory}
           streakCount={streakFor?.(task) ?? 0}
+          selectionMode={selectionMode}
+          selected={Boolean(selectedIds?.includes(task.id))}
+          onSelectToggle={onSelectToggle}
           onTagClick={onTagClick}
           onCategoryClick={onCategoryClick}
           readOnly={isReadOnly?.(task)}

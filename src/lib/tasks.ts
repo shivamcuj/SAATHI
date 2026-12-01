@@ -624,6 +624,17 @@ export function setTaskRecurrence(
   })
 }
 
+/** Updates a task's priority (`low` | `medium` | `high` | `urgent`). */
+export function setTaskPriority(tasks: Task[], id: string, priority: Priority): Task[] {
+  return tasks.map((task) => (task.id === id ? { ...task, priority } : task))
+}
+
+/** Updates a task's category string. */
+export function setTaskCategory(tasks: Task[], id: string, category: string): Task[] {
+  const clean = category.trim().slice(0, 100) || 'Software Engineering'
+  return tasks.map((task) => (task.id === id ? { ...task, category: clean } : task))
+}
+
 function uniqueTaskId(existingIds: Set<string>): string {
   for (let attempt = 0; attempt < 25; attempt++) {
     const candidate = generateTaskId()

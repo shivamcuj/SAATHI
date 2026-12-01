@@ -1,4 +1,12 @@
-import type { Priority, RecurrenceCadence, Subtask, Task, Team, TeamTask } from '../types'
+import type {
+  Priority,
+  RecurrenceCadence,
+  Subtask,
+  Task,
+  Team,
+  TeamActivityEntry,
+  TeamTask,
+} from '../types'
 import { normalizeDeadline, parseTasks } from './tasks'
 
 export interface ApiUser {
@@ -388,4 +396,11 @@ export async function deleteTeamTask(
     `/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}`,
     { method: 'DELETE', headers: { 'If-Match': `"${version}"` } },
   )
+}
+
+export async function getTeamActivity(teamId: string): Promise<TeamActivityEntry[]> {
+  const data = await request<{ activity?: TeamActivityEntry[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/activity`,
+  )
+  return Array.isArray(data.activity) ? data.activity : []
 }

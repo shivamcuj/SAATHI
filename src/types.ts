@@ -162,3 +162,15 @@ export interface TaskIssue {
   onRetry: () => void
   onDiscard: () => void
 }
+
+/** Audit log entry for team activity feed. */
+export interface TeamActivityEntry {
+  id: string
+  teamId: string
+  userId: string
+  userEmail: string
+  action: string
+  taskText?: string
+  detail?: string
+  createdAt: number
+}

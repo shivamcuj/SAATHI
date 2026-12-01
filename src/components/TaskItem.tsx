@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react'
-import { RECURRENCE_OPTIONS } from '../types'
+import { RECURRENCE_OPTIONS, TASK_CATEGORIES } from '../types'
 import type { Priority, ReassignControl, RecurrenceCadence, ShiftReason, Subtask, Task, TaskIssue } from '../types'
+import { PRIORITIES, PRIORITY_META } from '../lib/priority'
 import {
   calculateSubtaskProgress,
   formatDateTime,
@@ -14,7 +15,6 @@ import {
   isOverdue,
   newId,
 } from '../lib/tasks'
-import { PRIORITY_META } from '../lib/priority'
 import { dayDiff } from '../lib/analytics'
 import { useNow } from '../context/NowContext'
 import { DeadlineFields } from './DeadlineFields'
@@ -49,8 +49,16 @@ interface TaskItemProps {
   onTags?: (id: string, tags: string[]) => void
   /** Updates recurrence cadence (`None`, `Daily`, `Weekly`, `Bi-weekly`, `Monthly`). */
   onRecurrence?: (id: string, repeatedTask: RecurrenceCadence) => void
+  /** Updates priority (`low`, `medium`, `high`, `urgent`). */
+  onPriority?: (id: string, priority: Priority) => void
+  /** Updates category label. */
+  onCategory?: (id: string, category: string) => void
   /** Number of completed occurrences in this recurring task's streak. */
   streakCount?: number
+  /** Selection mode for bulk actions. */
+  selectionMode?: boolean
+  selected?: boolean
+  onSelectToggle?: (id: string) => void
   /** Triggered when clicking a tag chip in the task row to filter by that tag. */
   onTagClick?: (tag: string) => void
   /** Triggered when clicking a category chip in the task row to filter by that category. */
@@ -98,7 +106,12 @@ export function TaskItem({
   onSubtasks,
   onTags,
   onRecurrence,
+  onPriority,
+  onCategory,
   streakCount = 0,
+  selectionMode = false,
+  selected = false,
+  onSelectToggle,
   onTagClick,
   onCategoryClick,
   readOnly = false,
@@ -270,8 +283,22 @@ export function TaskItem({
   }
 
   return (
-    <li className="group border-b border-line transition-colors last:border-b-0 hover:bg-accent-soft/20">
+    <li
+      className={`group border-b border-line transition-colors last:border-b-0 ${
+        selected ? 'bg-accent-soft/40' : 'hover:bg-accent-soft/20'
+      }`}
+    >
       <div className="flex items-start gap-3.5 px-4 py-3.5 sm:px-5">
+        {selectionMode && onSelectToggle && (
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onSelectToggle(task.id)}
+            aria-label={`Select "${task.text}" for bulk action`}
+            className="mt-1 h-4 w-4 cursor-pointer rounded border-line accent-accent"
+          />
+        )}
+
         {/* Custom Styled Checkbox */}
         <input
           type="checkbox"
@@ -885,10 +912,50 @@ export function TaskItem({
               </div>
 
               <Detail label="Category">
-                <span className={`chip ${categoryStyle.badge}`}>
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${categoryStyle.dot}`} />
-                  {task.category || 'Software Engineering'}
-                </span>
+                {!readOnly && onCategory ? (
+                  <select
+                    value={task.category || 'Software Engineering'}
+                    onChange={(event) => onCategory(task.id, event.target.value)}
+                    aria-label="Task category"
+                    className="field w-auto max-w-full cursor-pointer px-2.5 py-1 text-xs font-semibold"
+                  >
+                    {!TASK_CATEGORIES.includes(task.category || 'Software Engineering') &&
+                      task.category && (
+                        <option value={task.category}>{task.category}</option>
+                      )}
+                    {TASK_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className={`chip ${categoryStyle.badge}`}>
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${categoryStyle.dot}`} />
+                    {task.category || 'Software Engineering'}
+                  </span>
+                )}
+              </Detail>
+              <Detail label="Priority">
+                {!readOnly && onPriority ? (
+                  <select
+                    value={priorityKey}
+                    onChange={(event) => onPriority(task.id, event.target.value as Priority)}
+                    aria-label="Task priority"
+                    className="field w-auto cursor-pointer px-2.5 py-1 text-xs font-semibold"
+                  >
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {PRIORITY_META[p].label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className={`chip ${priority.badge}`}>
+                    <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${priority.dot}`} />
+                    {priority.label}
+                  </span>
+                )}
               </Detail>
               <Detail label="Recurrence">
                 {!readOnly && onRecurrence ? (
@@ -941,43 +1008,98 @@ export function TaskItem({
               </Detail>
               {reassign && (
                 <Detail label="Assigned to" wide>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={reassign.values?.includes('all') ? 'all' : reassign.value}
-                      onChange={(event) => {
-                        const val = event.target.value
-                        if (val === 'all') {
-                          if (reassign.onMultiChange) reassign.onMultiChange(['all'])
-                          else reassign.onChange('all')
-                        } else {
-                          reassign.onChange(val)
+                  {reassign.onMultiChange ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(() => {
+                        const currentIds =
+                          reassign.values && reassign.values.length > 0
+                            ? reassign.values
+                            : reassign.value
+                              ? [reassign.value]
+                              : []
+                        const isAll =
+                          currentIds.includes('all') ||
+                          (reassign.options.length > 0 &&
+                            currentIds.length === reassign.options.length)
+
+                        function toggleAll() {
+                          if (isAll) {
+                            const fallback = reassign!.options[0]?.id
+                            if (fallback) reassign!.onMultiChange!([fallback])
+                          } else {
+                            reassign!.onMultiChange!(['all'])
+                          }
                         }
-                      }}
+
+                        function togglePerson(personId: string) {
+                          if (isAll) {
+                            const rest = reassign!.options
+                              .map((o) => o.id)
+                              .filter((id) => id !== personId)
+                            reassign!.onMultiChange!(rest.length > 0 ? rest : [personId])
+                          } else if (currentIds.includes(personId)) {
+                            if (currentIds.length <= 1) return
+                            reassign!.onMultiChange!(currentIds.filter((id) => id !== personId))
+                          } else {
+                            const next = [...currentIds, personId]
+                            reassign!.onMultiChange!(
+                              next.length === reassign!.options.length ? ['all'] : next,
+                            )
+                          }
+                        }
+
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              onClick={toggleAll}
+                              aria-pressed={isAll}
+                              className={`chip cursor-pointer px-2.5 py-1 text-xs font-semibold transition ${
+                                isAll
+                                  ? 'bg-accent text-white shadow-2xs'
+                                  : 'bg-sunken text-soft hover:bg-hover hover:text-ink'
+                              }`}
+                            >
+                              {isAll ? '✓ All Members' : 'All Members'}
+                            </button>
+                            {reassign.options.map((option) => {
+                              const checked = isAll || currentIds.includes(option.id)
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  onClick={() => togglePerson(option.id)}
+                                  aria-pressed={checked}
+                                  className={`chip cursor-pointer px-2.5 py-1 text-xs font-medium transition ${
+                                    checked && !isAll
+                                      ? 'border border-accent/40 bg-accent-soft text-accent-ink font-semibold'
+                                      : checked && isAll
+                                        ? 'bg-accent-soft/50 text-accent-ink'
+                                        : 'bg-sunken text-faint hover:bg-hover hover:text-ink'
+                                  }`}
+                                >
+                                  {checked ? `✓ ${option.label}` : option.label}
+                                </button>
+                              )
+                            })}
+                          </>
+                        )
+                      })()}
+                    </div>
+                  ) : (
+                    <select
+                      value={reassign.value}
+                      onChange={(event) => reassign.onChange(event.target.value)}
                       aria-label="Reassign task"
                       className="field w-auto cursor-pointer px-3 py-1.5 text-xs font-semibold"
                     >
-                      <option value="all">All Members (Everyone)</option>
                       {reassign.options.map((option) => (
                         <option key={option.id} value={option.id}>
                           {option.label}
                         </option>
                       ))}
                     </select>
-
-                    {reassign.values && reassign.values.length > 1 && !reassign.values.includes('all') && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[11px] text-faint">Assigned:</span>
-                        {reassign.values.map((id) => {
-                          const opt = reassign.options.find((o) => o.id === id)
-                          return (
-                            <span key={id} className="chip bg-accent-soft text-accent-ink text-[11px] py-0 px-1.5">
-                              {opt ? opt.label : id}
-                            </span>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </Detail>
               )}
             </dl>

@@ -20,7 +20,9 @@ import {
   parseTasks,
   removeTag,
   rolloverRecurringTasks,
+  setTaskCategory,
   setTaskDeadline,
+  setTaskPriority,
   setTaskProgress,
   setTaskRecurrence,
   setTaskTags,
@@ -501,5 +503,14 @@ describe('recurring tasks & streak rollover', () => {
     const updated = setTaskRecurrence(initial, 'TSK-00010', 'Daily')
     expect(updated[0].repeatedTask).toBe('Daily')
     expect(updated[0].recurrenceId).toBe('TSK-00010')
+  })
+
+  it('updates priority and category via setTaskPriority and setTaskCategory', () => {
+    const initial = [task({ id: 'TSK-00011', priority: 'low', category: 'Operations' })]
+    const withPriority = setTaskPriority(initial, 'TSK-00011', 'urgent')
+    expect(withPriority[0].priority).toBe('urgent')
+
+    const withCategory = setTaskCategory(withPriority, 'TSK-00011', 'Data Engineering & AI')
+    expect(withCategory[0].category).toBe('Data Engineering & AI')
   })
 })

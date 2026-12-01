@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Filter, Priority, RecurrenceCadence, ShiftReason, SortBy, Task } from '../types'
 import { useNow } from '../context/NowContext'
 import { useAssignedTasks } from '../hooks/useAssignedTasks'
@@ -15,8 +15,10 @@ import {
   getAllTags,
   getTaskStreak,
   rolloverRecurringTasks,
+  setTaskCategory,
   setTaskDeadline,
   setTaskNotes,
+  setTaskPriority,
   setTaskProgress,
   setTaskRecurrence,
   setTaskTags,
@@ -27,10 +29,12 @@ import {
 } from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
 import { AssignedTasksPanel } from './AssignedTasksPanel'
+import { BulkActionBar } from './BulkActionBar'
 import { KpiSummary } from './KpiSummary'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
+import { UndoToast } from './UndoToast'
 import { AlertCircleIcon, AlertTriangleIcon, CheckCircleIcon, SparklesIcon } from './icons'
 
 interface TasksPageProps {
@@ -59,8 +63,37 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
   const [query, setQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [undoState, setUndoState] = useState<{ message: string; snapshot: Task[] } | null>(null)
+  const undoTimer = useRef<number | null>(null)
   const now = useNow()
   const todayKey = dateKey(now)
+
+  useEffect(() => {
+    return () => {
+      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+    }
+  }, [])
+
+  function showUndo(message: string, snapshot: Task[]) {
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+    setUndoState({ message, snapshot })
+    undoTimer.current = window.setTimeout(() => {
+      setUndoState(null)
+      undoTimer.current = null
+    }, 6000)
+  }
+
+  function handleUndo() {
+    if (!undoState) return
+    if (undoTimer.current !== null) {
+      window.clearTimeout(undoTimer.current)
+      undoTimer.current = null
+    }
+    setTasks(undoState.snapshot)
+    setUndoState(null)
+  }
 
   // Roll over completed recurring tasks automatically if midnight passes while open.
   useEffect(() => {
@@ -129,6 +162,79 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
 
   function handleImportTasks(imported: Task[]) {
     setTasks((current) => [...imported, ...current])
+  }
+
+  function toggleSelectTask(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  function handleToggleSelectionMode() {
+    setSelectionMode((prev) => {
+      if (prev) setSelectedIds([])
+      return !prev
+    })
+  }
+
+  function handleDeleteWithUndo(id: string) {
+    const target = tasks.find((t) => t.id === id)
+    if (!target) return
+    const snapshot = tasks
+    setTasks((current) => deleteTask(current, id))
+    setSelectedIds((prev) => prev.filter((item) => item !== id))
+    showUndo(`Deleted "${target.text}"`, snapshot)
+  }
+
+  function handleClearCompletedWithUndo() {
+    const completedCount = tasks.filter((t) => t.done).length
+    if (completedCount === 0) return
+    const snapshot = tasks
+    setTasks((current) => clearCompleted(current))
+    showUndo(
+      `Cleared ${completedCount} completed ${completedCount === 1 ? 'task' : 'tasks'}`,
+      snapshot,
+    )
+  }
+
+  function handleBulkComplete() {
+    const selectedSet = new Set(selectedIds)
+    const today = dateKey(now)
+    setTasks((current) =>
+      current.map((t) =>
+        selectedSet.has(t.id)
+          ? {
+              ...t,
+              done: true,
+              progress: 100,
+              completedAt: t.completedAt ?? today,
+              subtasks: t.subtasks?.map((s) => ({ ...s, done: true })),
+            }
+          : t,
+      ),
+    )
+    setSelectedIds([])
+    setSelectionMode(false)
+  }
+
+  function handleBulkPriority(priority: Priority) {
+    const selectedSet = new Set(selectedIds)
+    setTasks((current) =>
+      current.map((t) => (selectedSet.has(t.id) ? { ...t, priority } : t)),
+    )
+    setSelectedIds([])
+    setSelectionMode(false)
+  }
+
+  function handleBulkDelete() {
+    if (selectedIds.length === 0) return
+    const snapshot = tasks
+    const selectedSet = new Set(selectedIds)
+    const count = selectedIds.length
+    setTasks((current) => current.filter((t) => !selectedSet.has(t.id)))
+    setSelectedIds([])
+    setSelectionMode(false)
+    showUndo(`Deleted ${count} ${count === 1 ? 'task' : 'tasks'}`, snapshot)
   }
 
   if (loading) {
@@ -208,7 +314,20 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           availableCategories={availableCategories}
           selectedCategory={selectedCategory}
           onCategorySelect={setSelectedCategory}
+          selectionMode={selectionMode}
+          onToggleSelectionMode={tasks.length > 0 ? handleToggleSelectionMode : undefined}
         />
+        {selectionMode && (
+          <BulkActionBar
+            visibleCount={visibleTasks.length}
+            selectedCount={selectedIds.length}
+            onSelectAll={() => setSelectedIds(visibleTasks.map((t) => t.id))}
+            onClearSelection={() => setSelectedIds([])}
+            onBulkComplete={handleBulkComplete}
+            onBulkPriority={handleBulkPriority}
+            onBulkDelete={handleBulkDelete}
+          />
+        )}
         <TaskList
           tasks={visibleTasks}
           filter={filter}
@@ -216,7 +335,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           hasAnyTask={tasks.length > 0}
           emptyReason={emptyReason}
           onToggle={(id) => setTasks((current) => toggleTask(current, id))}
-          onDelete={(id) => setTasks((current) => deleteTask(current, id))}
+          onDelete={handleDeleteWithUndo}
           onEdit={(id, text) => setTasks((current) => updateTaskText(current, id, text))}
           onProgress={(id, value) => setTasks((current) => setTaskProgress(current, id, value))}
           onNotes={(id, notes) => setTasks((current) => setTaskNotes(current, id, notes))}
@@ -243,14 +362,23 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           onRecurrence={(id, repeatedTask) =>
             setTasks((current) => setTaskRecurrence(current, id, repeatedTask))
           }
+          onPriority={(id, priority) =>
+            setTasks((current) => setTaskPriority(current, id, priority))
+          }
+          onCategory={(id, category) =>
+            setTasks((current) => setTaskCategory(current, id, category))
+          }
           streakFor={(task) => getTaskStreak(tasks, task)}
+          selectionMode={selectionMode}
+          selectedIds={selectedIds}
+          onSelectToggle={toggleSelectTask}
           onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
           onCategoryClick={(category) => setSelectedCategory((prev) => (prev === category ? null : category))}
         />
         <StatusBar
           total={tasks.length}
           done={counts.completed}
-          onClearCompleted={() => setTasks((current) => clearCompleted(current))}
+          onClearCompleted={handleClearCompletedWithUndo}
         />
       </main>
 
@@ -301,6 +429,14 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         onUpdate={assigned.update}
         onRetry={() => void assigned.reload()}
       />
+
+      {undoState && (
+        <UndoToast
+          message={undoState.message}
+          onUndo={handleUndo}
+          onDismiss={() => setUndoState(null)}
+        />
+      )}
     </>
   )
 }

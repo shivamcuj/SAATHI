@@ -16,6 +16,8 @@ interface ToolbarProps {
   availableCategories?: string[]
   selectedCategory?: string | null
   onCategorySelect?: (category: string | null) => void
+  selectionMode?: boolean
+  onToggleSelectionMode?: () => void
 }
 
 const FILTERS: Filter[] = ['all', 'pending', 'overdue', 'completed']
@@ -47,6 +49,8 @@ export function Toolbar({
   availableCategories,
   selectedCategory,
   onCategorySelect,
+  selectionMode = false,
+  onToggleSelectionMode,
 }: ToolbarProps) {
   return (
     <div className="flex flex-col gap-3 border-b border-line p-4 sm:px-5">
@@ -149,6 +153,22 @@ export function Toolbar({
               <ArrowUpDownIcon size={12} />
             </span>
           </div>
+
+          {onToggleSelectionMode && (
+            <button
+              type="button"
+              onClick={onToggleSelectionMode}
+              aria-pressed={selectionMode}
+              className={`btn flex-none px-3 py-1.5 text-xs ${
+                selectionMode
+                  ? 'btn-primary shadow-xs'
+                  : 'btn-quiet'
+              }`}
+              title="Toggle multi-select bulk actions"
+            >
+              {selectionMode ? 'Cancel select' : 'Select'}
+            </button>
+          )}
         </div>
       </div>
 

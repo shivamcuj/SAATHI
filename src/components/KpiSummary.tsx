@@ -44,21 +44,25 @@ export function KpiSummary({ tasks, onImportTasks }: KpiSummaryProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            accept=".csv"
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="btn btn-quiet flex-1 sm:flex-none px-3 py-1.5 text-xs font-medium"
-            title="Import task records from CSV"
-          >
-            Import CSV
-          </button>
+          {onImportTasks && (
+            <>
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileChange}
+                accept=".csv"
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="btn btn-quiet flex-1 sm:flex-none px-3 py-1.5 text-xs font-medium"
+                title="Import task records from CSV"
+              >
+                Import CSV
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => downloadTasksCsv(tasks)}

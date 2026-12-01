@@ -499,3 +499,56 @@ describe('recurring tasks rollover in API', () => {
     expect(fetched2.json.tasks).toHaveLength(2)
   })
 })
+
+describe('team activity log and post-creation edits', () => {
+  it('records team activity across task creation, progress completion, priority change, and deletion', async () => {
+    const host = await register('activity-host@example.com')
+    const mate = await register('activity-mate@example.com')
+    const mateId = (await me(mate)).id
+
+    const teamRes = await call('/api/teams', {
+      method: 'POST',
+      cookie: host,
+      body: { name: 'Audit Squad' },
+    })
+    const teamId = teamRes.json.team.id
+
+    await call(`/api/teams/${teamId}/members`, {
+      method: 'POST',
+      cookie: host,
+      body: { email: 'activity-mate@example.com' },
+    })
+
+    const created = await call(`/api/teams/${teamId}/tasks`, {
+      method: 'POST',
+      cookie: host,
+      body: { text: 'Ship v2 UX', priority: 'medium', category: 'Product Design' },
+    })
+    expect(created.status).toBe(201)
+    const taskId = created.json.task.id
+
+    const updated = await call(`/api/teams/${teamId}/tasks/${taskId}`, {
+      method: 'PATCH',
+      cookie: host,
+      headers: { 'If-Match': '"1"' },
+      body: { priority: 'urgent', category: 'Software Engineering', assigneeIds: [mateId] },
+    })
+    expect(updated.status).toBe(200)
+    expect(updated.json.task.priority).toBe('urgent')
+    expect(updated.json.task.category).toBe('Software Engineering')
+
+    const completed = await call(`/api/teams/${teamId}/tasks/${taskId}`, {
+      method: 'PATCH',
+      cookie: mate,
+      headers: { 'If-Match': '"2"' },
+      body: { progress: 100 },
+    })
+    expect(completed.status).toBe(200)
+
+    const activityRes = await call(`/api/teams/${teamId}/activity`, { cookie: mate })
+    expect(activityRes.status).toBe(200)
+    expect(activityRes.json.activity.length).toBeGreaterThanOrEqual(4)
+    expect(activityRes.json.activity[0].action).toBe('completed task')
+    expect(activityRes.json.activity[0].taskText).toBe('Ship v2 UX')
+  })
+})

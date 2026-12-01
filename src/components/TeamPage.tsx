@@ -9,10 +9,12 @@ import type {
   SortBy,
   Task,
   Team,
+  TeamActivityEntry,
   ReassignControl,
   TeamTask,
 } from '../types'
 import { useTeamBoard } from '../hooks/useTeamBoard'
+import { getTeamActivity } from '../lib/api'
 import { canEditTeamTask, canTrackTeamTask, formatAssigneeNames, memberLabel } from '../lib/team'
 import {
   calculateSubtaskProgress,
@@ -25,12 +27,16 @@ import {
   sortTasks,
 } from '../lib/tasks'
 import { AddTaskForm } from './AddTaskForm'
+import { BulkActionBar } from './BulkActionBar'
+import { KpiSummary } from './KpiSummary'
 import { Toolbar } from './Toolbar'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
+import { UndoToast } from './UndoToast'
 import {
   AlertCircleIcon,
   ChevronDownIcon,
+  ClockIcon,
   RefreshCwIcon,
   StarIcon,
   UsersIcon,
@@ -77,7 +83,17 @@ export function TeamPage({
   const [sortBy, setSortBy] = useState<SortBy>('created')
   const [query, setQuery] = useState('')
   const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [assigneeFilter, setAssigneeFilter] = useState('all')
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [undoTeamDelete, setUndoTeamDelete] = useState<{
+    message: string
+    deletedTasks: TeamTask[]
+  } | null>(null)
+  const undoTimer = useRef<number | null>(null)
+  const [activity, setActivity] = useState<TeamActivityEntry[]>([])
+  const [activityOpen, setActivityOpen] = useState(false)
 
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteMessage, setInviteMessage] = useState<string | null>(null)
@@ -91,6 +107,24 @@ export function TeamPage({
   useEffect(() => {
     if (renaming) renameRef.current?.focus()
   }, [renaming])
+
+  useEffect(() => {
+    return () => {
+      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void getTeamActivity(team.id)
+      .then((list) => {
+        if (active) setActivity(list)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [team.id, board.lastSyncedAt])
 
   const isHost = team.role === 'owner'
 
@@ -127,12 +161,101 @@ export function TeamPage({
   )
 
   const availableTags = useMemo(() => getAllTags(scopedTasks), [scopedTasks])
-
-  const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(scopedTasks, filter, query, new Date(), selectedTag), sortBy),
-    [scopedTasks, filter, query, sortBy, selectedTag],
+  const availableCategories = useMemo(
+    () => Array.from(new Set(scopedTasks.map((t) => t.category).filter(Boolean) as string[])),
+    [scopedTasks],
   )
+
+  const visibleTasks = useMemo(() => {
+    let filtered = filterTasks(scopedTasks, filter, query, new Date(), selectedTag)
+    if (selectedCategory) {
+      filtered = filtered.filter((t) => t.category === selectedCategory)
+    }
+    return sortTasks(filtered, sortBy)
+  }, [scopedTasks, filter, query, sortBy, selectedTag, selectedCategory])
   const counts = useMemo(() => countTasks(scopedTasks), [scopedTasks])
+
+  function toggleSelectTask(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  function handleToggleSelectionMode() {
+    setSelectionMode((prev) => {
+      if (prev) setSelectedIds([])
+      return !prev
+    })
+  }
+
+  function showTeamUndo(message: string, deletedTasks: TeamTask[]) {
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+    setUndoTeamDelete({ message, deletedTasks })
+    undoTimer.current = window.setTimeout(() => {
+      setUndoTeamDelete(null)
+      undoTimer.current = null
+    }, 6000)
+  }
+
+  async function handleTeamUndo() {
+    if (!undoTeamDelete) return
+    if (undoTimer.current !== null) {
+      window.clearTimeout(undoTimer.current)
+      undoTimer.current = null
+    }
+    const toRestore = undoTeamDelete.deletedTasks
+    setUndoTeamDelete(null)
+    for (const item of toRestore) {
+      await board.addTask({
+        text: item.text,
+        priority: item.priority,
+        dueDate: item.dueDate,
+        dueTime: item.dueTime,
+        assigneeId: item.assigneeId || userId,
+        assigneeIds: item.assigneeIds,
+        subtasks: item.subtasks,
+        tags: item.tags,
+        category: item.category,
+        repeatedTask: item.repeatedTask,
+      })
+    }
+  }
+
+  function handleDeleteWithUndo(id: string) {
+    const target = board.tasks.find((t) => t.id === id)
+    if (!target) return
+    setSelectedIds((prev) => prev.filter((item) => item !== id))
+    void board.deleteTask(id)
+    showTeamUndo(`Deleted "${target.text}"`, [target])
+  }
+
+  function handleBulkComplete() {
+    for (const id of selectedIds) {
+      board.updateTask(id, { progress: 100 })
+    }
+    setSelectedIds([])
+    setSelectionMode(false)
+  }
+
+  function handleBulkPriority(priority: Priority) {
+    for (const id of selectedIds) {
+      board.updateTask(id, { priority })
+    }
+    setSelectedIds([])
+    setSelectionMode(false)
+  }
+
+  function handleBulkDelete() {
+    if (selectedIds.length === 0) return
+    const selectedSet = new Set(selectedIds)
+    const deleted = board.tasks.filter((t) => selectedSet.has(t.id))
+    for (const id of selectedIds) {
+      void board.deleteTask(id)
+    }
+    setSelectedIds([])
+    setSelectionMode(false)
+    showTeamUndo(`Deleted ${deleted.length} team ${deleted.length === 1 ? 'task' : 'tasks'}`, deleted)
+  }
 
   async function handleAdd(
     text: string,
@@ -541,6 +664,12 @@ export function TeamPage({
         </main>
       ) : (
         <main className="overflow-hidden">
+          {board.tasks.length > 0 && (
+            <div className="border-b border-line bg-sunken/10 px-4 pt-4 sm:px-5">
+              <KpiSummary tasks={scopedTasks} />
+            </div>
+          )}
+
           {board.error && (
             <div className="flex items-center justify-between gap-3 border-b border-bad/30 bg-bad-soft px-4 py-2.5 text-xs font-medium text-bad">
               <div className="flex items-center gap-1.5">
@@ -596,7 +725,24 @@ export function TeamPage({
             availableTags={availableTags}
             selectedTag={selectedTag}
             onTagSelect={setSelectedTag}
+            availableCategories={availableCategories}
+            selectedCategory={selectedCategory}
+            onCategorySelect={setSelectedCategory}
+            selectionMode={selectionMode}
+            onToggleSelectionMode={board.tasks.length > 0 ? handleToggleSelectionMode : undefined}
           />
+
+          {selectionMode && (
+            <BulkActionBar
+              visibleCount={visibleTasks.length}
+              selectedCount={selectedIds.length}
+              onSelectAll={() => setSelectedIds(visibleTasks.map((t) => t.id))}
+              onClearSelection={() => setSelectedIds([])}
+              onBulkComplete={handleBulkComplete}
+              onBulkPriority={handleBulkPriority}
+              onBulkDelete={handleBulkDelete}
+            />
+          )}
 
           <TaskList
             tasks={visibleTasks}
@@ -607,7 +753,7 @@ export function TeamPage({
             emptyReason={
               assigneeFilter !== 'all' && visibleTasks.length === 0
                 ? 'assignee'
-                : selectedTag
+                : selectedTag || selectedCategory
                   ? 'filter'
                   : undefined
             }
@@ -615,7 +761,7 @@ export function TeamPage({
               const task = board.tasks.find((entry) => entry.id === id)
               if (task) handleToggle(task)
             }}
-            onDelete={(id) => void board.deleteTask(id)}
+            onDelete={handleDeleteWithUndo}
             onEdit={(id, text) => board.updateTask(id, { text })}
             onProgress={(id, value) => board.updateTask(id, { progress: value })}
             onNotes={(id, notes) => board.updateTask(id, { notes })}
@@ -627,8 +773,16 @@ export function TeamPage({
             }}
             onTags={(id, tags) => board.updateTask(id, { tags })}
             onRecurrence={(id, repeatedTask) => board.updateTask(id, { repeatedTask })}
+            onPriority={(id, priority) => board.updateTask(id, { priority })}
+            onCategory={(id, category) => board.updateTask(id, { category })}
             streakFor={(task) => getTaskStreak(board.tasks, task)}
+            selectionMode={selectionMode}
+            selectedIds={selectedIds}
+            onSelectToggle={toggleSelectTask}
             onTagClick={(tag) => setSelectedTag((prev) => (prev === tag ? null : tag))}
+            onCategoryClick={(category) =>
+              setSelectedCategory((prev) => (prev === category ? null : category))
+            }
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}
             canTrackFor={canTrack}
@@ -639,8 +793,67 @@ export function TeamPage({
         </main>
       )}
 
+      {/* Recent Team Activity Audit Feed */}
+      {activity.length > 0 && (
+        <section className="border-t border-line bg-sunken/20 px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={() => setActivityOpen((prev) => !prev)}
+            aria-expanded={activityOpen}
+            className="flex w-full items-center justify-between text-left text-xs font-semibold text-soft hover:text-ink cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5">
+              <ClockIcon size={13} className="text-accent" />
+              <span>Recent Team Activity</span>
+              <span className="chip bg-surface text-[10px] font-bold text-faint px-1.5 py-0">
+                {activity.length}
+              </span>
+            </span>
+            <ChevronDownIcon
+              size={14}
+              className={`transition-transform duration-200 ${activityOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {activityOpen && (
+            <ul className="mt-2.5 max-h-52 space-y-1.5 overflow-y-auto scroll-thin pr-1">
+              {activity.slice(0, 20).map((entry) => (
+                <li
+                  key={entry.id}
+                  className="flex items-baseline justify-between gap-2 rounded-xl border border-line/70 bg-surface px-3 py-2 text-[11px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <span className="font-semibold text-ink">
+                      {entry.userId === userId ? 'You' : memberLabel(entry.userEmail)}
+                    </span>{' '}
+                    <span className="text-soft">{entry.action}</span>
+                    {entry.taskText && (
+                      <span className="font-medium text-ink"> "{entry.taskText}"</span>
+                    )}
+                    {entry.detail && (
+                      <span className="text-accent-ink font-medium"> ({entry.detail})</span>
+                    )}
+                  </div>
+                  <span className="flex-none text-[10px] text-faint tabular-nums">
+                    {formatDateTime(entry.createdAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {undoTeamDelete && (
+        <UndoToast
+          message={undoTeamDelete.message}
+          onUndo={() => void handleTeamUndo()}
+          onDismiss={() => setUndoTeamDelete(null)}
+        />
+      )}
+
       {/* Sync Status Footer */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-xs text-faint">
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-line bg-sunken/10 px-4 py-3 text-center text-xs text-faint">
         <span className="flex items-center gap-1.5">
           <UsersIcon size={12} className="text-soft" />
           <span>
