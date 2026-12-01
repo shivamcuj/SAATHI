@@ -32,6 +32,7 @@ import { AssignedTasksPanel } from './AssignedTasksPanel'
 import { BulkActionBar } from './BulkActionBar'
 import { KpiSummary } from './KpiSummary'
 import { Toolbar } from './Toolbar'
+import { TaskDetailDrawer } from './TaskDetailDrawer'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
 import { UndoToast } from './UndoToast'
@@ -65,6 +66,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
   const [undoState, setUndoState] = useState<{ message: string; snapshot: Task[] } | null>(null)
   const undoTimer = useRef<number | null>(null)
   const now = useNow()
@@ -337,37 +339,8 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
           onToggle={(id) => setTasks((current) => toggleTask(current, id))}
           onDelete={handleDeleteWithUndo}
           onEdit={(id, text) => setTasks((current) => updateTaskText(current, id, text))}
-          onProgress={(id, value) => setTasks((current) => setTaskProgress(current, id, value))}
-          onNotes={(id, notes) => setTasks((current) => setTaskNotes(current, id, notes))}
-          onDeadline={(id, date, time) =>
-            setTasks((current) => setTaskDeadline(current, id, date, time))
-          }
-          onShiftDeadline={handleShiftDeadline}
-          onSubtasks={(id, subtasks) => {
-            setTasks((current) =>
-              current.map((task) => {
-                if (task.id !== id) return task
-                const { progress, done } = calculateSubtaskProgress(subtasks)
-                return {
-                  ...task,
-                  subtasks,
-                  progress,
-                  done,
-                  completedAt: done ? (task.completedAt ?? dateKey(now)) : null,
-                }
-              }),
-            )
-          }}
-          onTags={(id, tags) => setTasks((current) => setTaskTags(current, id, tags))}
-          onRecurrence={(id, repeatedTask) =>
-            setTasks((current) => setTaskRecurrence(current, id, repeatedTask))
-          }
-          onPriority={(id, priority) =>
-            setTasks((current) => setTaskPriority(current, id, priority))
-          }
-          onCategory={(id, category) =>
-            setTasks((current) => setTaskCategory(current, id, category))
-          }
+          onOpenDetails={(id) => setDetailTaskId((prev) => (prev === id ? null : id))}
+          activeDetailId={detailTaskId}
           streakFor={(task) => getTaskStreak(tasks, task)}
           selectionMode={selectionMode}
           selectedIds={selectedIds}
@@ -429,6 +402,52 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
         onUpdate={assigned.update}
         onRetry={() => void assigned.reload()}
       />
+
+      {(() => {
+        const activeDetailTask = detailTaskId ? tasks.find((t) => t.id === detailTaskId) ?? null : null
+        if (!activeDetailTask) return null
+        return (
+          <TaskDetailDrawer
+            task={activeDetailTask}
+            onClose={() => setDetailTaskId(null)}
+            onToggle={(id) => setTasks((current) => toggleTask(current, id))}
+            onDelete={handleDeleteWithUndo}
+            onEdit={(id, text) => setTasks((current) => updateTaskText(current, id, text))}
+            onProgress={(id, value) => setTasks((current) => setTaskProgress(current, id, value))}
+            onNotes={(id, notes) => setTasks((current) => setTaskNotes(current, id, notes))}
+            onDeadline={(id, date, time) =>
+              setTasks((current) => setTaskDeadline(current, id, date, time))
+            }
+            onShiftDeadline={handleShiftDeadline}
+            onSubtasks={(id, subtasks) => {
+              setTasks((current) =>
+                current.map((task) => {
+                  if (task.id !== id) return task
+                  const { progress, done } = calculateSubtaskProgress(subtasks)
+                  return {
+                    ...task,
+                    subtasks,
+                    progress,
+                    done,
+                    completedAt: done ? (task.completedAt ?? dateKey(now)) : null,
+                  }
+                }),
+              )
+            }}
+            onTags={(id, tags) => setTasks((current) => setTaskTags(current, id, tags))}
+            onRecurrence={(id, repeatedTask) =>
+              setTasks((current) => setTaskRecurrence(current, id, repeatedTask))
+            }
+            onPriority={(id, priority) =>
+              setTasks((current) => setTaskPriority(current, id, priority))
+            }
+            onCategory={(id, category) =>
+              setTasks((current) => setTaskCategory(current, id, category))
+            }
+            streakCount={getTaskStreak(tasks, activeDetailTask)}
+          />
+        )
+      })()}
 
       {undoState && (
         <UndoToast

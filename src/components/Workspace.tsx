@@ -165,9 +165,12 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
     void syncStatusBar(theme)
   }, [theme])
 
-  // Handle Android hardware Back button: close drawer first, then return from team view.
+  // Handle Android hardware Back button: defer to open modal/drawer first, then return from team view.
   useEffect(() => {
     return registerBackButtonHandler(() => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return true
+      }
       if (drawerOpen) {
         setDrawerOpen(false)
         return true

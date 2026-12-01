@@ -1,14 +1,5 @@
 import type { ReactNode } from 'react'
-import type {
-  Filter,
-  Priority,
-  ReassignControl,
-  RecurrenceCadence,
-  ShiftReason,
-  Subtask,
-  Task,
-  TaskIssue,
-} from '../types'
+import type { Filter, Task, TaskIssue } from '../types'
 import { TaskItem } from './TaskItem'
 import {
   CalendarIcon,
@@ -27,15 +18,8 @@ interface TaskListProps {
   onToggle: (id: string) => void
   onDelete: (id: string) => void
   onEdit: (id: string, text: string) => void
-  onProgress: (id: string, value: number) => void
-  onNotes: (id: string, notes: string) => void
-  onDeadline: (id: string, dueDate: string | null, dueTime: string | null) => void
-  onShiftDeadline?: (id: string, newDueDate: string, reason: ShiftReason) => void
-  onSubtasks?: (id: string, subtasks: Subtask[]) => void
-  onTags?: (id: string, tags: string[]) => void
-  onRecurrence?: (id: string, repeatedTask: RecurrenceCadence) => void
-  onPriority?: (id: string, priority: Priority) => void
-  onCategory?: (id: string, category: string) => void
+  onOpenDetails: (id: string) => void
+  activeDetailId?: string | null
   streakFor?: (task: Task) => number
   selectionMode?: boolean
   selectedIds?: string[]
@@ -46,7 +30,6 @@ interface TaskListProps {
   renderMeta?: (task: Task) => ReactNode
   isReadOnly?: (task: Task) => boolean
   canTrackFor?: (task: Task) => boolean
-  reassignFor?: (task: Task) => ReassignControl | null
   /** Per-task warning with Retry/Discard actions, rendered inside the task row. */
   issueFor?: (task: Task) => TaskIssue | null
   /** Why the list is empty, so the message can be specific. */
@@ -61,15 +44,8 @@ export function TaskList({
   onToggle,
   onDelete,
   onEdit,
-  onProgress,
-  onNotes,
-  onDeadline,
-  onShiftDeadline,
-  onSubtasks,
-  onTags,
-  onRecurrence,
-  onPriority,
-  onCategory,
+  onOpenDetails,
+  activeDetailId = null,
   streakFor,
   selectionMode = false,
   selectedIds,
@@ -79,7 +55,6 @@ export function TaskList({
   renderMeta,
   isReadOnly,
   canTrackFor,
-  reassignFor,
   issueFor,
   emptyReason = 'none',
 }: TaskListProps) {
@@ -103,15 +78,8 @@ export function TaskList({
           onToggle={onToggle}
           onDelete={onDelete}
           onEdit={onEdit}
-          onProgress={onProgress}
-          onNotes={onNotes}
-          onDeadline={onDeadline}
-          onShiftDeadline={onShiftDeadline}
-          onSubtasks={onSubtasks}
-          onTags={onTags}
-          onRecurrence={onRecurrence}
-          onPriority={onPriority}
-          onCategory={onCategory}
+          onOpenDetails={onOpenDetails}
+          isDetailOpen={activeDetailId === task.id}
           streakCount={streakFor?.(task) ?? 0}
           selectionMode={selectionMode}
           selected={Boolean(selectedIds?.includes(task.id))}
@@ -121,7 +89,6 @@ export function TaskList({
           readOnly={isReadOnly?.(task)}
           canTrack={canTrackFor?.(task) ?? true}
           meta={renderMeta?.(task)}
-          reassign={reassignFor?.(task)}
           issue={issueFor?.(task) ?? null}
         />
       ))}

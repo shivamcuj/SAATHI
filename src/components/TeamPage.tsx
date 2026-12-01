@@ -30,6 +30,7 @@ import { AddTaskForm } from './AddTaskForm'
 import { BulkActionBar } from './BulkActionBar'
 import { KpiSummary } from './KpiSummary'
 import { Toolbar } from './Toolbar'
+import { TaskDetailDrawer } from './TaskDetailDrawer'
 import { TaskList } from './TaskList'
 import { StatusBar } from './StatusBar'
 import { UndoToast } from './UndoToast'
@@ -87,6 +88,7 @@ export function TeamPage({
   const [assigneeFilter, setAssigneeFilter] = useState('all')
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
   const [undoTeamDelete, setUndoTeamDelete] = useState<{
     message: string
     deletedTasks: TeamTask[]
@@ -763,18 +765,8 @@ export function TeamPage({
             }}
             onDelete={handleDeleteWithUndo}
             onEdit={(id, text) => board.updateTask(id, { text })}
-            onProgress={(id, value) => board.updateTask(id, { progress: value })}
-            onNotes={(id, notes) => board.updateTask(id, { notes })}
-            onDeadline={handleDeadline}
-            onShiftDeadline={handleShiftDeadline}
-            onSubtasks={(id, subtasks) => {
-              const { progress, done } = calculateSubtaskProgress(subtasks)
-              board.updateTask(id, { subtasks, progress, done })
-            }}
-            onTags={(id, tags) => board.updateTask(id, { tags })}
-            onRecurrence={(id, repeatedTask) => board.updateTask(id, { repeatedTask })}
-            onPriority={(id, priority) => board.updateTask(id, { priority })}
-            onCategory={(id, category) => board.updateTask(id, { category })}
+            onOpenDetails={(id) => setDetailTaskId((prev) => (prev === id ? null : id))}
+            activeDetailId={detailTaskId}
             streakFor={(task) => getTaskStreak(board.tasks, task)}
             selectionMode={selectionMode}
             selectedIds={selectedIds}
@@ -786,7 +778,6 @@ export function TeamPage({
             renderMeta={renderMeta}
             isReadOnly={isReadOnly}
             canTrackFor={canTrack}
-            reassignFor={reassignFor}
           />
 
           <StatusBar total={scopedTasks.length} done={counts.completed} />
@@ -843,6 +834,43 @@ export function TeamPage({
           )}
         </section>
       )}
+
+      {(() => {
+        const activeDetailTask = detailTaskId
+          ? board.tasks.find((t) => t.id === detailTaskId) ?? null
+          : null
+        if (!activeDetailTask) return null
+        return (
+          <TaskDetailDrawer
+            task={activeDetailTask}
+            onClose={() => setDetailTaskId(null)}
+            onToggle={(id) => {
+              const task = board.tasks.find((entry) => entry.id === id)
+              if (task) handleToggle(task)
+            }}
+            onDelete={handleDeleteWithUndo}
+            onEdit={(id, text) => board.updateTask(id, { text })}
+            onProgress={(id, value) => board.updateTask(id, { progress: value })}
+            onNotes={(id, notes) => board.updateTask(id, { notes })}
+            onDeadline={handleDeadline}
+            onShiftDeadline={handleShiftDeadline}
+            onSubtasks={(id, subtasks) => {
+              const { progress, done } = calculateSubtaskProgress(subtasks)
+              board.updateTask(id, { subtasks, progress, done })
+            }}
+            onTags={(id, tags) => board.updateTask(id, { tags })}
+            onRecurrence={(id, repeatedTask) => board.updateTask(id, { repeatedTask })}
+            onPriority={(id, priority) => board.updateTask(id, { priority })}
+            onCategory={(id, category) => board.updateTask(id, { category })}
+            streakCount={getTaskStreak(board.tasks, activeDetailTask)}
+            readOnly={isReadOnly(activeDetailTask)}
+            canTrack={canTrack(activeDetailTask)}
+            meta={renderMeta(activeDetailTask)}
+            reassign={reassignFor(activeDetailTask)}
+            issue={board.issues[activeDetailTask.id] ?? null}
+          />
+        )
+      })()}
 
       {undoTeamDelete && (
         <UndoToast
