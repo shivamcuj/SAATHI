@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SAATHI</string>
+    <string name="title_activity_main">SAATHI</string>
+    <string name="package_name">com.saathi.todo</string>
+    <string name="custom_url_scheme">com.saathi.todo</string>
+</resources>

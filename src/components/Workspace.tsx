@@ -2,6 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import type { Theme, WorkspaceView } from '../types'
 import type { ApiUser } from '../lib/api'
 import { flushAll } from '../lib/flush'
+import {
+  registerBackButtonHandler,
+  subscribeToNetworkStatus,
+  syncStatusBar,
+} from '../lib/capacitor'
+import {
+  cancelAllTaskNotifications,
+  getNotificationsEnabled,
+  sendTestNotification,
+  setNotificationsEnabled,
+} from '../lib/notifications'
+import { flushTeamQueue, getPendingQueueCount } from '../lib/offlineQueue'
 import { useTeams } from '../hooks/useTeams'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
@@ -24,6 +36,10 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
   const [signingOut, setSigningOut] = useState(false)
   const [flushFailure, setFlushFailure] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [online, setOnline] = useState(true)
+  const [pendingSyncCount, setPendingSyncCount] = useState(() => getPendingQueueCount())
+  const [notificationsEnabled, setNotifState] = useState(() => getNotificationsEnabled())
+  const [statusNotice, setStatusNotice] = useState<string | null>(null)
   const pendingAction = useRef<(() => void | Promise<void>) | null>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -144,6 +160,65 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
     }
   }, [drawerOpen])
 
+  // Sync native Android status bar with light/dark theme.
+  useEffect(() => {
+    void syncStatusBar(theme)
+  }, [theme])
+
+  // Handle Android hardware Back button: close drawer first, then return from team view.
+  useEffect(() => {
+    return registerBackButtonHandler(() => {
+      if (drawerOpen) {
+        setDrawerOpen(false)
+        return true
+      }
+      if (view.kind === 'team') {
+        void switchView({ kind: 'personal' })
+        return true
+      }
+      return false
+    })
+  }, [drawerOpen, view.kind])
+
+  // Track connectivity + offline queue depth, and auto-flush team mutations when back online.
+  useEffect(() => {
+    function updateQueueCount() {
+      setPendingSyncCount(getPendingQueueCount())
+    }
+    window.addEventListener('saathi:queue-changed', updateQueueCount)
+    const unsubNetwork = subscribeToNetworkStatus((connected) => {
+      setOnline(connected)
+      if (connected) {
+        void flushTeamQueue().then(() => {
+          setPendingSyncCount(getPendingQueueCount())
+        })
+      }
+    })
+    return () => {
+      window.removeEventListener('saathi:queue-changed', updateQueueCount)
+      unsubNetwork()
+    }
+  }, [])
+
+  async function handleToggleNotifications() {
+    if (notificationsEnabled) {
+      setNotificationsEnabled(false)
+      setNotifState(false)
+      await cancelAllTaskNotifications()
+      setStatusNotice('Task & streak reminders turned off.')
+      window.setTimeout(() => setStatusNotice(null), 3500)
+      return
+    }
+    const result = await sendTestNotification()
+    if (result.ok) {
+      setNotificationsEnabled(true)
+      setNotifState(true)
+      window.dispatchEvent(new CustomEvent('saathi:notifications-changed'))
+    }
+    setStatusNotice(result.message)
+    window.setTimeout(() => setStatusNotice(null), 4000)
+  }
+
   const sidebar = (
     <Sidebar
       idPrefix="desktop"
@@ -221,7 +296,20 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               onSignOut={() => void handleSignOut()}
               signingOut={signingOut}
               isTeam={Boolean(activeTeam)}
+              online={online}
+              pendingSyncCount={pendingSyncCount}
+              notificationsEnabled={notificationsEnabled}
+              onToggleNotifications={() => void handleToggleNotifications()}
             />
+
+            {statusNotice && (
+              <div
+                role="status"
+                className="mb-4 rounded-xl border border-accent/30 bg-accent-soft/50 px-4 py-2 text-center text-xs font-semibold text-accent-ink shadow-2xs"
+              >
+                {statusNotice}
+              </div>
+            )}
 
             {view.kind === 'team' && teamState.error ? (
               <main className="panel px-6 py-16 text-center shadow-card">

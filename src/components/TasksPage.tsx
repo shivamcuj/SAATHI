@@ -3,6 +3,7 @@ import type { Filter, Priority, RecurrenceCadence, ShiftReason, SortBy, Task } f
 import { useNow } from '../context/NowContext'
 import { useAssignedTasks } from '../hooks/useAssignedTasks'
 import { useTaskStore } from '../hooks/useTaskStore'
+import { syncTaskNotifications } from '../lib/notifications'
 import {
   calculateSubtaskProgress,
   clearCompleted,
@@ -70,6 +71,18 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayKey, loading, loadError])
+
+  // Keep Android local notifications synced with active deadlines and Daily streak tasks.
+  useEffect(() => {
+    if (loading || loadError) return
+    void syncTaskNotifications(tasks, now)
+
+    function onNotifChanged() {
+      void syncTaskNotifications(tasks, now)
+    }
+    window.addEventListener('saathi:notifications-changed', onNotifChanged)
+    return () => window.removeEventListener('saathi:notifications-changed', onNotifChanged)
+  }, [tasks, loading, loadError, now])
 
   const availableTags = useMemo(() => getAllTags(tasks), [tasks])
   const availableCategories = useMemo(

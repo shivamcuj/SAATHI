@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Team } from '../types'
 import {
+  ApiError,
   addTeamMember,
   cancelTeamInvite,
   createTeam as apiCreateTeam,
@@ -10,6 +11,7 @@ import {
   removeTeamMember,
   renameTeam as apiRenameTeam,
 } from '../lib/api'
+import { cacheTeams, loadCachedTeams } from '../lib/offlineQueue'
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : 'Unexpected error'
@@ -49,8 +51,17 @@ export function useTeams() {
       const list = await getTeams()
       if (!alive.current) return
       setTeams(list)
+      cacheTeams(list)
       setError(null)
     } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        const cached = loadCachedTeams()
+        if (cached.length > 0 && alive.current) {
+          setTeams(cached)
+          setError(null)
+          return
+        }
+      }
       if (alive.current && !silent) setError(describe(err))
     } finally {
       if (alive.current && !silent) setLoading(false)

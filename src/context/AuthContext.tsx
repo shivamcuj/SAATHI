@@ -36,6 +36,27 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const OFFLINE_USER_KEY = 'saathi.offline.user'
+
+function saveCachedUser(user: ApiUser | null) {
+  try {
+    if (user) localStorage.setItem(OFFLINE_USER_KEY, JSON.stringify(user))
+    else localStorage.removeItem(OFFLINE_USER_KEY)
+  } catch {}
+}
+
+function loadCachedUser(): ApiUser | null {
+  try {
+    const raw = localStorage.getItem(OFFLINE_USER_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ApiUser
+    return parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string'
+      ? parsed
+      : null
+  } catch {
+    return null
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null)
@@ -49,11 +70,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const current = await getMe()
       if (!mounted.current) return
       setUser(current)
+      saveCachedUser(current)
       setSessionExpired(false)
       setStatus('ready')
-    } catch {
-      // A network failure is not a sign-out; let the UI offer a retry.
-      if (mounted.current) setStatus('error')
+    } catch (err) {
+      if (!mounted.current) return
+      if (err instanceof ApiError && err.status === 0) {
+        const cached = loadCachedUser()
+        if (cached) {
+          setUser(cached)
+          setSessionExpired(false)
+          setStatus('ready')
+          return
+        }
+      }
+      // A network failure with no cached user lets the UI offer a retry.
+      setStatus('error')
     }
   }, [])
 
@@ -68,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     function handleExpiry() {
       setUser(null)
+      saveCachedUser(null)
       setSessionExpired(true)
       setStatus('ready')
     }
@@ -76,13 +109,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
-    setUser(await apiLogin(email, password))
+    const nextUser = await apiLogin(email, password)
+    setUser(nextUser)
+    saveCachedUser(nextUser)
     setSessionExpired(false)
     setStatus('ready')
   }, [])
 
   const register = useCallback(async (email: string, password: string) => {
-    setUser(await apiRegister(email, password))
+    const nextUser = await apiRegister(email, password)
+    setUser(nextUser)
+    saveCachedUser(nextUser)
     setSessionExpired(false)
     setStatus('ready')
   }, [])
@@ -96,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!(error instanceof ApiError && error.status === 401)) throw error
     }
     setUser(null)
+    saveCachedUser(null)
     setSessionExpired(false)
   }, [])
 

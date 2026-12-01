@@ -3,6 +3,8 @@ import type { Task } from '../types'
 import { ApiError, getTasks, parseRevision, parseTaskList, saveTasks } from '../lib/api'
 import { registerFlusher, type FlushOutcome } from '../lib/flush'
 import { rolloverRecurringTasks } from '../lib/tasks'
+import { isPersonalDirty, setPersonalDirty } from '../lib/offlineQueue'
+import { subscribeToNetworkStatus } from '../lib/capacitor'
 
 export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
@@ -75,8 +77,22 @@ export function useTaskStore() {
       revision.current = stored.revision
       const serialized = JSON.stringify(stored.tasks)
       lastSaved.current = serialized
-      const rolled = rolloverRecurringTasks(stored.tasks, new Date())
-      const nextTasks = rolled.changed ? rolled.tasks : stored.tasks
+
+      let sourceTasks = stored.tasks
+      if (isPersonalDirty()) {
+        try {
+          const cached = localStorage.getItem('saathi.offline.tasks')
+          if (cached) {
+            const parsedOffline = parseTaskList(JSON.parse(cached))
+            if (parsedOffline.length > 0) {
+              sourceTasks = parsedOffline
+            }
+          }
+        } catch {}
+      }
+
+      const rolled = rolloverRecurringTasks(sourceTasks, new Date())
+      const nextTasks = rolled.changed ? rolled.tasks : sourceTasks
       latestTasks.current = nextTasks
       setTasks(nextTasks)
       try {
@@ -136,6 +152,7 @@ export function useTaskStore() {
           if (token !== generation.current) return { ok: true }
           revision.current = next
           lastSaved.current = JSON.stringify(snapshot)
+          setPersonalDirty(false)
           dismissedRevision.current = null
           setSaveState('saved')
           setSaveError(null)
@@ -143,16 +160,24 @@ export function useTaskStore() {
           return { ok: true }
         } catch (error) {
           if (token !== generation.current) return { ok: true }
+          if (error instanceof ApiError && error.status === 0) {
+            setPersonalDirty(true)
+          }
           if (error instanceof ApiError && error.status === 409) {
             const remote = conflictFrom(error)
             if (remote) revision.current = remote.revision
+            setPersonalDirty(false)
             dismissedRevision.current = null
             setConflict(remote)
           } else {
             setConflict(null)
           }
           setSaveState('error')
-          setSaveError(describe(error))
+          setSaveError(
+            error instanceof ApiError && error.status === 0
+              ? 'Offline — changes cached locally and will sync automatically when connected.'
+              : describe(error),
+          )
           return { ok: false, error }
         } finally {
           saving.current = false
@@ -203,6 +228,15 @@ export function useTaskStore() {
   }, [loading, loadError, persist])
 
   const retrySave = useCallback(() => flushSave(), [flushSave])
+
+  // Auto-replay offline edits as soon as connectivity returns.
+  useEffect(() => {
+    return subscribeToNetworkStatus((connected) => {
+      if (connected && isPersonalDirty() && !loading && !loadError) {
+        void flushSave()
+      }
+    })
+  }, [flushSave, loading, loadError])
 
   // Switching boards or signing out waits for this before unmounting.
   useEffect(() => registerFlusher(flushSave), [flushSave])

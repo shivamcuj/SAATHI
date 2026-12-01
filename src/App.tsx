@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { useAuth } from './context/AuthContext'
 import { useTheme } from './hooks/useTheme'
+import { syncStatusBar } from './lib/capacitor'
 import { AuthScreen } from './components/AuthScreen'
 import { Workspace } from './components/Workspace'
 import { AlertCircleIcon, RefreshCwIcon } from './components/icons'
@@ -7,6 +9,10 @@ import { AlertCircleIcon, RefreshCwIcon } from './components/icons'
 export default function App() {
   const { user, status, sessionExpired, retry, logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
+
+  useEffect(() => {
+    void syncStatusBar(theme)
+  }, [theme])
 
   if (status === 'loading') {
     return (

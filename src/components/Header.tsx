@@ -1,6 +1,14 @@
 import type { Theme } from '../types'
 import { useNow } from '../context/NowContext'
-import { LogOutIcon, MenuIcon, MoonIcon, SunIcon } from './icons'
+import {
+  BellIcon,
+  BellOffIcon,
+  LogOutIcon,
+  MenuIcon,
+  MoonIcon,
+  SunIcon,
+  WifiOffIcon,
+} from './icons'
 
 interface HeaderProps {
   title: string
@@ -12,6 +20,10 @@ interface HeaderProps {
   onSignOut: () => void
   signingOut?: boolean
   isTeam?: boolean
+  online?: boolean
+  pendingSyncCount?: number
+  notificationsEnabled?: boolean
+  onToggleNotifications?: () => void
 }
 
 export function Header({
@@ -24,6 +36,10 @@ export function Header({
   onSignOut,
   signingOut = false,
   isTeam = false,
+  online = true,
+  pendingSyncCount = 0,
+  notificationsEnabled = false,
+  onToggleNotifications,
 }: HeaderProps) {
   const now = useNow()
   const isDark = theme === 'dark'
@@ -68,6 +84,32 @@ export function Header({
 
       {/* Quick Action Controls */}
       <div className="flex flex-none items-center gap-2 pt-1">
+        {(!online || pendingSyncCount > 0) && (
+          <span
+            role="status"
+            title={
+              !online
+                ? `Offline mode (${pendingSyncCount} pending change${pendingSyncCount === 1 ? '' : 's'})`
+                : `Syncing ${pendingSyncCount} queued change${pendingSyncCount === 1 ? '' : 's'}…`
+            }
+            className={`chip gap-1.5 text-[11px] font-semibold shadow-2xs ${
+              !online
+                ? 'border border-warn/40 bg-warn-soft text-warn'
+                : 'border border-accent/30 bg-accent-soft text-accent-ink'
+            }`}
+          >
+            {!online && <WifiOffIcon size={12} />}
+            <span className="hidden sm:inline">
+              {!online
+                ? pendingSyncCount > 0
+                  ? `Offline · ${pendingSyncCount} queued`
+                  : 'Offline mode'
+                : `Syncing ${pendingSyncCount}…`}
+            </span>
+            <span className="sm:hidden">{!online ? 'Offline' : `${pendingSyncCount}`}</span>
+          </span>
+        )}
+
         <div className="mr-2 hidden text-right xl:block">
           <p className="eyebrow text-[10px]">Account</p>
           <p
@@ -77,6 +119,34 @@ export function Header({
             {email}
           </p>
         </div>
+
+        {/* Notifications Reminder Toggle */}
+        {onToggleNotifications && (
+          <button
+            type="button"
+            onClick={onToggleNotifications}
+            aria-label={notificationsEnabled ? 'Disable task reminders' : 'Enable task reminders'}
+            aria-pressed={notificationsEnabled}
+            title={
+              notificationsEnabled
+                ? 'Reminders active for deadlines & daily streaks (tap to turn off)'
+                : 'Enable deadline & daily streak reminders'
+            }
+            className={`icon-btn relative h-10 w-10 rounded-xl border shadow-xs transition-transform hover:scale-105 ${
+              notificationsEnabled
+                ? 'border-accent/40 bg-accent-soft/60 text-accent-ink'
+                : 'border-line bg-surface text-soft'
+            }`}
+          >
+            {notificationsEnabled ? <BellIcon size={17} /> : <BellOffIcon size={17} />}
+            {notificationsEnabled && (
+              <span
+                aria-hidden="true"
+                className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-good"
+              />
+            )}
+          </button>
+        )}
 
         {/* Theme Toggle Button */}
         <button

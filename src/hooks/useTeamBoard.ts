@@ -10,6 +10,15 @@ import {
   type TeamTaskPatch,
 } from '../lib/api'
 import { registerFlusher, type FlushOutcome } from '../lib/flush'
+import { subscribeToNetworkStatus } from '../lib/capacitor'
+import {
+  cacheTeamTasks,
+  enqueueTeamCreate,
+  enqueueTeamDelete,
+  enqueueTeamUpdate,
+  flushTeamQueue,
+  loadCachedTeamTasks,
+} from '../lib/offlineQueue'
 
 const SAVE_DEBOUNCE_MS = 400
 const POLL_MS = 10000
@@ -104,6 +113,7 @@ export function useTeamBoard(teamId: string) {
       const seq = ++refreshSeq.current
       if (!silent) setLoading(true)
       try {
+        await flushTeamQueue(currentTeam)
         const list = await getTeamTasks(currentTeam)
         if (!mounted.current || teamIdRef.current !== currentTeam || seq !== refreshSeq.current) {
           return
@@ -126,9 +136,24 @@ export function useTeamBoard(teamId: string) {
         }
 
         setTasks(merged)
+        cacheTeamTasks(currentTeam, merged)
         setLoadError(null)
         setLastSyncedAt(Date.now())
       } catch (err) {
+        if (err instanceof ApiError && err.status === 0) {
+          const cached = loadCachedTeamTasks(currentTeam)
+          if (
+            mounted.current &&
+            teamIdRef.current === currentTeam &&
+            seq === refreshSeq.current
+          ) {
+            if (tasksRef.current.length === 0 && cached.length > 0) {
+              setTasks(cached)
+            }
+            setLoadError(null)
+            return
+          }
+        }
         if (
           mounted.current &&
           teamIdRef.current === currentTeam &&
@@ -185,10 +210,14 @@ export function useTeamBoard(teamId: string) {
     const interval = window.setInterval(maybeRefresh, POLL_MS)
     document.addEventListener('visibilitychange', maybeRefresh)
     window.addEventListener('focus', maybeRefresh)
+    const unsubNetwork = subscribeToNetworkStatus((connected) => {
+      if (connected) void refresh(true)
+    })
     return () => {
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', maybeRefresh)
       window.removeEventListener('focus', maybeRefresh)
+      unsubNetwork()
     }
   }, [loading, refresh])
 
@@ -203,15 +232,27 @@ export function useTeamBoard(teamId: string) {
       try {
         const saved = await updateTeamTask(teamIdRef.current, taskId, patch, version)
         if (!mounted.current || teamIdRef.current !== teamId) return { ok: true }
-        setTasks((current) =>
-          current.map((task) => (task.id === saved.id ? saved : task)),
-        )
+        setTasks((current) => {
+          const nextList = current.map((task) => (task.id === saved.id ? saved : task))
+          cacheTeamTasks(teamIdRef.current, nextList)
+          return nextList
+        })
         putIssue(taskId, null)
         putStatus(taskId, 'saved')
         setError(null)
         return { ok: true }
       } catch (err) {
         if (!mounted.current || teamIdRef.current !== teamId) return { ok: false, error: err }
+
+        // Offline: keep optimistic edit cached and queue for replay when online.
+        if (err instanceof ApiError && err.status === 0) {
+          enqueueTeamUpdate(teamIdRef.current, taskId, patch, version)
+          cacheTeamTasks(teamIdRef.current, tasksRef.current)
+          putIssue(taskId, null)
+          putStatus(taskId, 'saved')
+          setError(null)
+          return { ok: true }
+        }
 
         const serverVersion = conflictVersionFrom(err)
         if (serverVersion !== null) {
@@ -309,11 +350,50 @@ export function useTeamBoard(teamId: string) {
       try {
         const task = await createTeamTask(teamId, input)
         if (mounted.current && teamIdRef.current === teamId) {
-          setTasks((current) => [...current, task])
+          setTasks((current) => {
+            const nextList = [...current, task]
+            cacheTeamTasks(teamId, nextList)
+            return nextList
+          })
           setError(null)
         }
         return true
       } catch (err) {
+        if (err instanceof ApiError && err.status === 0) {
+          const tempId = `temp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+          const now = Date.now()
+          const offlineTask: TeamTask = {
+            id: tempId,
+            taskId: tempId,
+            text: input.text,
+            done: false,
+            priority: input.priority,
+            dueDate: input.dueDate,
+            dueTime: input.dueTime ?? null,
+            progress: 0,
+            notes: '',
+            createdAt: now,
+            updatedAt: now,
+            version: 1,
+            createdBy: input.assigneeId ?? '',
+            assigneeId: input.assigneeId ?? '',
+            assigneeIds: input.assigneeIds ?? (input.assigneeId ? [input.assigneeId] : []),
+            tags: input.tags,
+            category: input.category,
+            repeatedTask: input.repeatedTask ?? 'None',
+            subtasks: input.subtasks,
+          }
+          enqueueTeamCreate(teamId, tempId, input)
+          if (mounted.current && teamIdRef.current === teamId) {
+            setTasks((current) => {
+              const nextList = [...current, offlineTask]
+              cacheTeamTasks(teamId, nextList)
+              return nextList
+            })
+            setError(null)
+          }
+          return true
+        }
         if (mounted.current) setError(describe(err))
         return false
       }
@@ -335,11 +415,18 @@ export function useTeamBoard(teamId: string) {
       putStatus(taskId, null)
 
       const snapshot = tasksRef.current
-      setTasks((current) => current.filter((item) => item.id !== taskId))
+      const nextList = snapshot.filter((item) => item.id !== taskId)
+      setTasks(nextList)
+      cacheTeamTasks(teamId, nextList)
       try {
         await deleteTeamTask(teamId, taskId, task.version)
         if (mounted.current) setError(null)
       } catch (err) {
+        if (err instanceof ApiError && err.status === 0) {
+          enqueueTeamDelete(teamId, taskId, task.version)
+          if (mounted.current) setError(null)
+          return
+        }
         if (err instanceof ApiError && err.status === 404) {
           // Task is already removed on the server; keep it removed locally.
           if (mounted.current) setError(null)
@@ -347,6 +434,7 @@ export function useTeamBoard(teamId: string) {
         }
         if (mounted.current) {
           setTasks(snapshot)
+          cacheTeamTasks(teamId, snapshot)
           setError(describe(err))
         }
       }
