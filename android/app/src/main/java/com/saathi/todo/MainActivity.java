@@ -1,6 +1,7 @@
 package com.saathi.todo;
 
 import android.content.Context;
+import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.os.Bundle;
@@ -22,19 +23,22 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class MainActivity extends BridgeActivity {
+    private SaathiDbStore store;
     private SaathiWebBridge webBridge;
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
+    private volatile boolean pendingQuickAdd = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 
-        SaathiDbStore store = new SaathiDbStore(getFilesDir());
+        store = SaathiDbStore.shared(getFilesDir());
         LocalApiHandler localApi = new LocalApiHandler(store);
         RemoteSyncClient syncClient = new RemoteSyncClient(store, localApi);
         webBridge = new SaathiWebBridge(this, getBridge(), store, syncClient);
+        pendingQuickAdd = isQuickAddIntent(getIntent());
 
         WebView webView = getBridge().getWebView();
         webView.stopLoading();
@@ -64,10 +68,49 @@ public class MainActivity extends BridgeActivity {
                 }
                 return injectBootstrapIntoHtml(response, bootstrapScript);
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (pendingQuickAdd && webBridge != null) {
+                    pendingQuickAdd = false;
+                    webBridge.triggerQuickAddFocus();
+                }
+            }
         });
 
         registerNetworkObserver();
         webView.loadUrl(getBridge().getAppUrl());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (isQuickAddIntent(intent)) {
+            boolean needsReload = store != null && store.consumeWidgetDirtyForWebView();
+            if (needsReload && getBridge() != null) {
+                pendingQuickAdd = true;
+                getBridge().reload();
+            } else if (webBridge != null) {
+                pendingQuickAdd = false;
+                webBridge.triggerQuickAddFocus();
+            }
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (store != null && store.consumeWidgetDirtyForWebView() && getBridge() != null) {
+            getBridge().reload();
+        }
+        SaathiWidgetProvider.notifyDataChanged(this);
+    }
+
+    private static boolean isQuickAddIntent(Intent intent) {
+        return intent != null && SaathiWidgetProvider.SAATHI_ACTION_QUICK_ADD.equals(
+                intent.getStringExtra(SaathiWidgetProvider.EXTRA_SAATHI_ACTION));
     }
 
     @Override

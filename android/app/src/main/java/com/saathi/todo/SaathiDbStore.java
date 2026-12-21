@@ -12,7 +12,9 @@ import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.json.JSONArray;
@@ -28,12 +30,27 @@ public final class SaathiDbStore {
     private static final int PBKDF2_ITERATIONS = 10000;
     private static final int PBKDF2_KEY_BITS = 256;
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Map<String, SaathiDbStore> SHARED_INSTANCES = new ConcurrentHashMap<>();
 
     private final Object lock = new Object();
     private final File dbFile;
     private final File syncFile;
     private JSONObject db;
     private JSONObject sync;
+
+    /**
+     * Returns the process-wide shared store for {@code storageDir} so the WebView bridge,
+     * background sync, and Home Screen widget share one synchronized in-memory view and lock.
+     */
+    public static SaathiDbStore shared(File storageDir) {
+        String key;
+        try {
+            key = storageDir.getCanonicalPath();
+        } catch (IOException e) {
+            key = storageDir.getAbsolutePath();
+        }
+        return SHARED_INSTANCES.computeIfAbsent(key, k -> new SaathiDbStore(storageDir));
+    }
 
     public SaathiDbStore(File storageDir) {
         if (!storageDir.exists()) {
@@ -243,6 +260,24 @@ public final class SaathiDbStore {
         synchronized (lock) {
             putQuiet(sync, "lastSyncError", errorMessage != null ? errorMessage : "Offline");
             saveSync();
+        }
+    }
+
+    public void setWidgetDirtyForWebView(boolean dirty) {
+        synchronized (lock) {
+            putQuiet(sync, "widgetDirtyForWebView", dirty);
+            saveSync();
+        }
+    }
+
+    public boolean consumeWidgetDirtyForWebView() {
+        synchronized (lock) {
+            boolean dirty = sync.optBoolean("widgetDirtyForWebView", false);
+            if (dirty) {
+                putQuiet(sync, "widgetDirtyForWebView", false);
+                saveSync();
+            }
+            return dirty;
         }
     }
 

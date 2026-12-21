@@ -69,11 +69,23 @@ public final class SaathiWebBridge {
                 pushStatusUpdateToJs(result.ok ? "online" : "offline-cached");
                 if (result.ok) {
                     evalJs("window.dispatchEvent(new CustomEvent('saathi:android-synced'));");
+                    refreshHomeWidgets();
                 }
             });
         } else {
             pushStatusUpdateToJs(store.getServerUrl().isEmpty() ? "offline" : "offline-cached");
         }
+    }
+
+    public void triggerQuickAddFocus() {
+        evalJs("window.__saathiFocusQuickAdd && window.__saathiFocusQuickAdd();");
+    }
+
+    private void refreshHomeWidgets() {
+        if (destroyed) return;
+        mainHandler.post(() -> {
+            if (!destroyed) SaathiWidgetProvider.notifyDataChanged(activity);
+        });
     }
 
     @JavascriptInterface
@@ -86,6 +98,12 @@ public final class SaathiWebBridge {
                 response = syncClient.handle(method, pathAndQuery, headers, body);
             } catch (Throwable t) {
                 response = SaathiApiResponse.error(500, "Local request error: " + t.getMessage());
+            }
+
+            if (pathAndQuery != null && (pathAndQuery.startsWith("/api/tasks")
+                    || pathAndQuery.startsWith("/api/auth/"))
+                    && response.status >= 200 && response.status < 300) {
+                refreshHomeWidgets();
             }
 
             String modeLabel = response.headers.get("X-Saathi-Mode");
@@ -208,6 +226,7 @@ public final class SaathiWebBridge {
                     if (destroyed || activity.isFinishing()) return;
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                     pushStatusUpdateToJs(syncResult.ok ? "online" : "offline-cached");
+                    refreshHomeWidgets();
                     Toast.makeText(activity, connCheck.message, Toast.LENGTH_LONG).show();
                     if (syncResult.ok || syncResult.requiresAuth) {
                         dialog.dismiss();
@@ -455,6 +474,25 @@ public final class SaathiWebBridge {
                 + "    var dot = document.getElementById('saathi-sync-dot');\n"
                 + "    var txt = document.getElementById('saathi-sync-text');\n"
                 + "    if (dot && txt) applyPillAppearance(pill, dot, txt, lastStatus);\n"
+                + "  };\n"
+                + "\n"
+                + "  window.__saathiFocusQuickAdd = function() {\n"
+                + "    var attempts = 0;\n"
+                + "    function tryFocus() {\n"
+                + "      attempts++;\n"
+                + "      var input = document.querySelector('input[aria-label=\\'New task\\']');\n"
+                + "      if (input) {\n"
+                + "        try {\n"
+                + "          input.scrollIntoView({ behavior: 'smooth', block: 'center' });\n"
+                + "          input.focus();\n"
+                + "        } catch (e) {}\n"
+                + "        return;\n"
+                + "      }\n"
+                + "      if (attempts < 25) {\n"
+                + "        setTimeout(tryFocus, 120);\n"
+                + "      }\n"
+                + "    }\n"
+                + "    tryFocus();\n"
                 + "  };\n"
                 + "\n"
                 + "  if (document.readyState === 'loading') {\n"

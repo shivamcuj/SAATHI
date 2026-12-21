@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="saathi_widget_bg">#F8FAFC</color>
+    <color name="saathi_widget_card_bg">#FFFFFF</color>
+    <color name="saathi_widget_border">#E2E8F0</color>
+    <color name="saathi_widget_ink">#0F172A</color>
+    <color name="saathi_widget_muted">#64748B</color>
+    <color name="saathi_widget_accent">#6366F1</color>
+    <color name="saathi_widget_accent_soft">#EEF2FF</color>
+    <color name="saathi_widget_accent_ink">#4338CA</color>
+    <color name="saathi_widget_overdue_soft">#FEE2E2</color>
+    <color name="saathi_widget_overdue_ink">#DC2626</color>
+    <color name="saathi_widget_streak_soft">#FEF3C7</color>
+    <color name="saathi_widget_streak_ink">#B45309</color>
+</resources>

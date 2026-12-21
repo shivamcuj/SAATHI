@@ -10,10 +10,11 @@ Download and install the latest Android app directly on your smartphone:
 
 - **Direct APK Download (GitHub Releases):** [saathi-android.apk](https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk)
 - **All Releases:** [GitHub Releases](https://github.com/shivamcuj/SAATHI/releases)
-- **In-Repo Binary:** [`downloads/saathi-android.apk`](downloads/saathi-android.apk) (also served at `/downloads/saathi-android.apk` when running `npm run dev` or `npm start`)
+- **Direct Repo Raw APK:** [saathi-android.apk (main)](https://github.com/shivamcuj/SAATHI/raw/main/downloads/saathi-android.apk) (`downloads/saathi-android.apk`, also served at `/downloads/saathi-android.apk` via `npm run dev` or `npm start`)
 
-### Offline + Multi-Device Sync on Android
+### Offline, Home Screen Widget & Multi-Device Sync on Android
 - **Standalone Offline Mode (default):** Works completely on-device without Wi-Fi or an external backend (`SaathiDbStore` + `LocalApiHandler`), including sign-up/sign-in, personal tasks, recurring `Daily`/`Weekly`/`Bi-weekly`/`Monthly` streak rollover, subtasks, tags, teams, and CSV exports saved to **Downloads**.
+- **Home Screen Widget (`SaathiWidgetProvider`):** Displays Today pending count, Overdue count, and Daily streak status directly on your Android home screen (even offline), with scrollable pending tasks, 1-tap checkbox completion, and a `+` quick-add shortcut into the app composer.
 - **Online Sync Mode:** Tap the floating **`Offline • Sync`** pill inside the app anytime to connect a PC/LAN (`http://<PC-IP>:5173`) or cloud server URL and automatically sync tasks and teams across devices for your email ID with automatic offline caching and reconnection merge.
 
 ---
