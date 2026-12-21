@@ -125,3 +125,26 @@ export function subscribeToNetworkStatus(onChange: (connected: boolean) => void)
     if (netHandle) void netHandle.remove()
   }
 }
+
+export const ANDROID_APK_RELEASE_URL =
+  'https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk'
+
+/**
+ * Resolves the Android APK download URL: serves directly from the local Node/Vite
+ * server when accessed on localhost/LAN, otherwise points to GitHub Releases.
+ */
+export function getAndroidApkDownloadUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname
+    const isLocalNetwork =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    if (isLocalNetwork) {
+      return '/downloads/saathi-android.apk'
+    }
+  }
+  return ANDROID_APK_RELEASE_URL
+}

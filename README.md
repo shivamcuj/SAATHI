@@ -1,6 +1,20 @@
 # SAATHI — AI-Ready Task & Team Productivity Platform
 
-A React + TypeScript + Vite productivity workspace with 22-column task execution telemetry, recurring streak tracking, interactive subtasks, multi-dimensional tags, shared team boards with multi-member assignment, offline sync queuing, and native Android support via Capacitor.
+A React + TypeScript + Vite productivity workspace with 22-column task execution telemetry, recurring streak tracking, interactive subtasks, multi-dimensional tags, shared team boards with multi-member assignment, offline sync queuing, and an offline-first Android APK with optional multi-device server sync.
+
+---
+
+## Download Android APK
+
+Download and install the latest Android app directly on your smartphone:
+
+- **Direct APK Download (GitHub Releases):** [saathi-android.apk](https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk)
+- **All Releases:** [GitHub Releases](https://github.com/shivamcuj/SAATHI/releases)
+- **In-Repo Binary:** [`downloads/saathi-android.apk`](downloads/saathi-android.apk) (also served at `/downloads/saathi-android.apk` when running `npm run dev` or `npm start`)
+
+### Offline + Multi-Device Sync on Android
+- **Standalone Offline Mode (default):** Works completely on-device without Wi-Fi or an external backend (`SaathiDbStore` + `LocalApiHandler`), including sign-up/sign-in, personal tasks, recurring `Daily`/`Weekly`/`Bi-weekly`/`Monthly` streak rollover, subtasks, tags, teams, and CSV exports saved to **Downloads**.
+- **Online Sync Mode:** Tap the floating **`Offline • Sync`** pill inside the app anytime to connect a PC/LAN (`http://<PC-IP>:5173`) or cloud server URL and automatically sync tasks and teams across devices for your email ID with automatic offline caching and reconnection merge.
 
 ---
 

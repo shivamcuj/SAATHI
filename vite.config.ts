@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineConfig } from 'vite'
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite'
@@ -18,6 +19,22 @@ function todoApi(): Plugin {
     })
 
     server.middlewares.use((req, res, next) => {
+      const reqPath = (req.url ?? '/').split('?')[0]
+      if ((req.method === 'GET' || req.method === 'HEAD') && reqPath === '/downloads/saathi-android.apk') {
+        const apkPath = join(server.config.root, 'downloads', 'saathi-android.apk')
+        readFile(apkPath)
+          .then((buf) => {
+            res.writeHead(200, {
+              'Content-Type': 'application/vnd.android.package-archive',
+              'Content-Disposition': 'attachment; filename="saathi-android.apk"',
+              'Content-Length': buf.length,
+              'Cache-Control': 'no-cache',
+            })
+            res.end(req.method === 'HEAD' ? undefined : buf)
+          })
+          .catch(() => next())
+        return
+      }
       api
         .handle(req, res)
         .then((handled) => {

@@ -33,7 +33,10 @@ const MIME_TYPES = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.map': 'application/json; charset=utf-8',
+  '.apk': 'application/vnd.android.package-archive',
 }
+
+const apkFilePath = join(rootDir, 'downloads', 'saathi-android.apk')
 
 const api = createApi({ dataDir, appOrigin })
 
@@ -45,7 +48,30 @@ function sendText(res, status, body) {
   res.end(body)
 }
 
+async function serveApkDownload(req, res) {
+  try {
+    const body = await readFile(apkFilePath)
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES['.apk'],
+      'Content-Disposition': 'attachment; filename="saathi-android.apk"',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-cache',
+    })
+    res.end(req.method === 'HEAD' ? undefined : body)
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    sendText(res, 500, 'Failed to read APK')
+    return true
+  }
+}
+
 async function serveStatic(req, res, pathname) {
+  if (pathname === '/downloads/saathi-android.apk') {
+    const served = await serveApkDownload(req, res)
+    if (served) return
+  }
+
   const relative = pathname === '/' ? '/index.html' : pathname
   const filePath = resolve(distDir, `.${relative}`)
 
