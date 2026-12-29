@@ -13,9 +13,9 @@ Install the latest packages directly from [GitHub Releases](https://github.com/s
 | **Windows (x64)** | Installer (`.exe`) · Portable (`.zip`) | [SAATHI-Windows-Setup.exe](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Windows-Setup.exe) · [SAATHI-Windows-Portable.zip](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Windows-Portable.zip) |
 | **Android** | Offline-First APK (`2.3.0`) | [saathi-android.apk](https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk) · [Repo Raw APK](https://github.com/shivamcuj/SAATHI/raw/main/downloads/saathi-android.apk) |
 | **macOS (Universal)** | Electron `.dmg` / `.zip` | `npm install && npm run desktop:build:mac` (or enable [CI Release Workflow](docs/github-release-workflow.yml)) |
-| **Linux (x64)** | `AppImage` / `.deb` | `npm install && npm run desktop:build:linux` (or enable [CI Release Workflow](docs/github-release-workflow.yml)) |
+| **Linux (x64)** | Portable (`.tar.xz`) · `AppImage` / `.deb` | [SAATHI-Linux.tar.xz](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Linux.tar.xz) (`tar -xf SAATHI-Linux.tar.xz && ./SAATHI-Linux/todo-app`) · or `npm run desktop:build:linux` for `.AppImage`/`.deb` |
 
-> **Enable Cloud Builds for macOS & Linux Releases:** Copy `docs/github-release-workflow.yml` to `.github/workflows/release.yml` and push with `gh auth refresh -s workflow` so GitHub Actions automatically builds & attaches `.dmg`, `.AppImage`, `.deb`, `.exe`, and `.apk` on every `v*` tag.
+> **Enable Cloud Builds for macOS (`.dmg`) & Linux `.AppImage`/`.deb`:** Building `.dmg` on Windows is blocked by Apple/`electron-builder` host constraints. Copy [docs/github-release-workflow.yml](docs/github-release-workflow.yml) to `.github/workflows/release.yml` and push with `gh auth refresh -s workflow` so GitHub Actions automatically builds & attaches `.dmg`, `.AppImage`, `.deb`, `.exe`, and `.apk` on every `v*` tag.
 
 > **Built-in AI Prediction:** Every desktop, web, and Android build runs the trained `HistGradientBoostingClassifier` (`gbdt_delay_model.joblib`, `94.0%` OOF ROC-AUC) locally for instant task delay risk forecasts and deadline/priority tips while adding tasks.
 

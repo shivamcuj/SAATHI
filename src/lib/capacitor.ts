@@ -231,11 +231,11 @@ export function getPlatformDownloads(): PlatformDownloadOption[] {
     {
       id: 'linux',
       name: 'Linux',
-      subtitle: 'AppImage & Debian / Ubuntu (Electron Desktop · Build via source/CI)',
-      status: 'source',
-      primaryLabel: 'Release Page',
-      primaryUrl: `${GITHUB_RELEASES_URL}/latest`,
-      buildCommand: 'npm install && npm run desktop:build:linux',
+      subtitle: 'Linux x64 (Portable .tar.xz · Offline Desktop + AI Predictor)',
+      status: 'prebuilt',
+      primaryLabel: 'Portable (.tar.xz)',
+      primaryUrl: `${GITHUB_LATEST_RELEASE_DOWNLOAD}/SAATHI-Linux.tar.xz`,
+      primaryFilename: 'SAATHI-Linux.tar.xz',
     },
   ]
 }
