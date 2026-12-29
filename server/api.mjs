@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { createStore } from './store.mjs'
 import { predictTaskDelay } from './predict.mjs'
 import {
+  buildPasswordChangedEmail,
+  buildResetEmail,
+  readSmtpConfig,
+  sendMail,
+} from './mailer.mjs'
+import {
   MIN_PASSWORD_LENGTH,
   RESET_TTL_MS,
   SESSION_TTL_MS,
@@ -10,6 +16,62 @@ import {
   newToken,
   verifyPassword,
 } from './auth.mjs'
+
+const FORGOT_COOLDOWN_MS = 60 * 1000
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '::ffff:127.0.0.1'])
+
+function createRateLimiter(maxAttempts, windowMs) {
+  const attempts = new Map()
+  return {
+    isLimited(key) {
+      const entry = attempts.get(key)
+      if (!entry) return false
+      if (Date.now() > entry.resetAt) {
+        attempts.delete(key)
+        return false
+      }
+      return entry.count >= maxAttempts
+    },
+    record(key) {
+      const entry = attempts.get(key)
+      if (!entry || Date.now() > entry.resetAt) {
+        attempts.set(key, { count: 1, resetAt: Date.now() + windowMs })
+      } else {
+        entry.count += 1
+      }
+    },
+    clear(key) {
+      attempts.delete(key)
+    },
+  }
+}
+
+function isLoopbackHost(host) {
+  if (!host) return false
+  return LOOPBACK_HOSTS.has(String(host).trim().toLowerCase())
+}
+
+function isLoopbackOrigin(origin) {
+  try {
+    return isLoopbackHost(new URL(origin).hostname)
+  } catch {
+    return false
+  }
+}
+
+function clientIpFromRequest(req) {
+  if (process.env.TRUST_PROXY === '1') {
+    const forwarded = req.headers['x-forwarded-for']
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      return forwarded.split(',')[0].trim()
+    }
+  }
+  return req.socket?.remoteAddress || '127.0.0.1'
+}
+
+function isLoopbackClient(req) {
+  return isLoopbackHost(req.socket?.remoteAddress || '')
+}
 
 const COOKIE_NAME = 'todo_session'
 const MAX_BODY_BYTES = 200_000
@@ -554,12 +616,30 @@ function validatePersonalTask(raw, index) {
 }
 
 /**
- * @param {{ dataDir: string, appOrigin?: string, onResetToken?: (token: string, email: string) => void }} options
+ * @param {{
+ *   dataDir: string,
+ *   appOrigin?: string,
+ *   onResetToken?: (token: string, email: string) => void | Promise<void>,
+ *   smtpConfig?: ReturnType<typeof readSmtpConfig>,
+ *   sendEmail?: (mail: { to: string, subject: string, text: string }) => Promise<void> | void,
+ * }} options
  */
-export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onResetToken } = {}) {
+export function createApi({
+  dataDir,
+  appOrigin = 'http://localhost:5173',
+  onResetToken,
+  smtpConfig,
+  sendEmail,
+} = {}) {
   const store = createStore({ dataDir })
   const db = store.data
-  const loginAttempts = new Map()
+  const resolvedSmtp = smtpConfig !== undefined ? smtpConfig : readSmtpConfig()
+  const hasOutOfBandMailer = Boolean(onResetToken || sendEmail || resolvedSmtp)
+
+  const loginLimiter = createRateLimiter(MAX_ATTEMPTS, ATTEMPT_WINDOW_MS)
+  const forgotIpLimiter = createRateLimiter(MAX_ATTEMPTS, ATTEMPT_WINDOW_MS)
+  const resetIpLimiter = createRateLimiter(MAX_ATTEMPTS, ATTEMPT_WINDOW_MS)
+  const forgotEmailCooldown = new Map()
 
   function prune() {
     const now = Date.now()
@@ -620,43 +700,57 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
     return token
   }
 
-  function isThrottled(email) {
-    const entry = loginAttempts.get(email)
-    if (!entry) return false
-    if (Date.now() > entry.resetAt) {
-      loginAttempts.delete(email)
-      return false
-    }
-    return entry.count >= MAX_ATTEMPTS
-  }
-
-  function noteFailure(email) {
-    const entry = loginAttempts.get(email)
-    if (!entry || Date.now() > entry.resetAt) {
-      loginAttempts.set(email, { count: 1, resetAt: Date.now() + ATTEMPT_WINDOW_MS })
-    } else {
-      entry.count += 1
-    }
-  }
-
-  function validateCredentials(email, password) {
-    if (!EMAIL_RE.test(email)) throw httpError(400, 'Enter a valid email address')
+  function validatePassword(password) {
     if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
       throw httpError(400, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`)
     }
     if (password.length > MAX_PASSWORD) throw httpError(400, 'Password is too long')
   }
 
-  function deliverResetToken(token, email) {
-    if (onResetToken) {
-      onResetToken(token, email)
+  function validateCredentials(email, password) {
+    if (!EMAIL_RE.test(email)) throw httpError(400, 'Enter a valid email address')
+    validatePassword(password)
+  }
+
+  async function dispatchEmail(mail) {
+    if (sendEmail) {
+      await sendEmail(mail)
       return
     }
+    if (resolvedSmtp) {
+      await sendMail({ config: resolvedSmtp, ...mail })
+    }
+  }
+
+  async function deliverResetToken(token, email) {
+    if (onResetToken) {
+      await onResetToken(token, email)
+    }
+
     const link = `${appOrigin}/?reset=${encodeURIComponent(token)}`
-    console.log(
-      `\n  Password reset for ${email}\n  Open this link to choose a new password:\n  ${link}\n` +
-        `  (valid for ${Math.round(RESET_TTL_MS / 60000)} minutes)\n`,
-    )
+    const ttlMinutes = Math.round(RESET_TTL_MS / 60000)
+
+    if (sendEmail || resolvedSmtp) {
+      await dispatchEmail(buildResetEmail({ to: email, resetLink: link, token, ttlMinutes }))
+      return
+    }
+
+    if (!onResetToken) {
+      console.log(
+        `\n  Password reset for ${email}\n  Open this link to choose a new password:\n  ${link}\n` +
+          `  Or use reset token: ${token}\n` +
+          `  (valid for ${ttlMinutes} minutes)\n`,
+      )
+    }
+  }
+
+  async function deliverPasswordChangedAlert(email) {
+    if (!sendEmail && !resolvedSmtp) return
+    try {
+      await dispatchEmail(buildPasswordChangedEmail({ to: email }))
+    } catch (error) {
+      console.error('[auth] failed to send password change alert', error?.message ?? error)
+    }
   }
 
   /* ----------------------------- team helpers ---------------------------- */
@@ -988,19 +1082,19 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
             send(res, 400, { error: 'Email and password are required' })
             return true
           }
-          if (isThrottled(email)) {
+          if (loginLimiter.isLimited(email)) {
             send(res, 429, { error: 'Too many attempts. Try again in a few minutes.' })
             return true
           }
 
           const user = db.users.find((entry) => entry.email === email)
           if (!user || !verifyPassword(password, user.salt, user.hash)) {
-            noteFailure(email)
+            loginLimiter.record(email)
             send(res, 401, { error: 'Incorrect email or password' })
             return true
           }
 
-          loginAttempts.delete(email)
+          loginLimiter.clear(email)
           claimInvites(user)
           const token = startSession(user)
           store.save()
@@ -1032,50 +1126,94 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
         }
 
         case 'POST /api/auth/forgot': {
+          const ip = clientIpFromRequest(req)
+          if (forgotIpLimiter.isLimited(ip)) {
+            send(res, 429, { error: 'Too many reset requests. Try again in a few minutes.' })
+            return true
+          }
+          forgotIpLimiter.record(ip)
+
+          // Fail closed on public origins or non-loopback clients unless an out-of-band mailer exists.
+          if (!hasOutOfBandMailer && (!isLoopbackOrigin(appOrigin) || !isLoopbackClient(req))) {
+            send(res, 503, {
+              error: 'Password reset email delivery is not configured on this server.',
+            })
+            return true
+          }
+
           const body = await readJsonBody(req)
           const email = normalizeEmail(body.email)
-          const user = db.users.find((entry) => entry.email === email)
+          if (!EMAIL_RE.test(email)) {
+            send(res, 400, { error: 'Enter a valid email address' })
+            return true
+          }
 
-          // Always report success so the endpoint cannot be used to probe for accounts.
-          if (user) {
+          const user = db.users.find((entry) => entry.email === email)
+          const now = Date.now()
+          const lastSentAt = forgotEmailCooldown.get(email) ?? 0
+          const cooledDown = now - lastSentAt >= FORGOT_COOLDOWN_MS
+
+          // Always return the same neutral response to prevent account enumeration.
+          if (user && cooledDown) {
             const token = newToken()
+            const resetId = randomUUID()
             db.resets = db.resets.filter((reset) => reset.userId !== user.id)
             db.resets.push({
-              id: randomUUID(),
+              id: resetId,
               userId: user.id,
               tokenHash: hashToken(token),
-              createdAt: Date.now(),
-              expiresAt: Date.now() + RESET_TTL_MS,
+              createdAt: now,
+              expiresAt: now + RESET_TTL_MS,
               used: false,
             })
             store.save()
-            deliverResetToken(token, user.email)
+            forgotEmailCooldown.set(email, now)
+            try {
+              await deliverResetToken(token, user.email)
+            } catch (error) {
+              // Revoke unmailed reset token cleanly without leaking account existence.
+              db.resets = db.resets.filter((reset) => reset.id !== resetId)
+              store.save()
+              console.error('[auth] failed to send reset email', error?.message ?? error)
+            }
           }
 
-          send(res, 200, { ok: true })
+          send(res, 200, {
+            ok: true,
+            message: 'If an account matches that email, reset instructions have been sent.',
+          })
           return true
         }
 
         case 'POST /api/auth/reset': {
+          const ip = clientIpFromRequest(req)
+          if (resetIpLimiter.isLimited(ip)) {
+            send(res, 429, { error: 'Too many reset attempts. Try again in a few minutes.' })
+            return true
+          }
+
           const body = await readJsonBody(req)
           const token = typeof body.token === 'string' ? body.token.trim() : ''
           const password = typeof body.password === 'string' ? body.password : ''
 
-          if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
-            send(res, 400, { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` })
+          if (!token) {
+            send(res, 400, { error: 'Reset token is required' })
             return true
           }
+          validatePassword(password)
 
-          const tokenHash = token ? hashToken(token) : ''
+          const tokenHash = hashToken(token)
           const reset = db.resets.find((entry) => entry.tokenHash === tokenHash)
           if (!reset || reset.used || reset.expiresAt <= Date.now()) {
-            send(res, 400, { error: 'That reset link is invalid or has expired' })
+            resetIpLimiter.record(ip)
+            send(res, 400, { error: 'That reset link or token is invalid or has expired' })
             return true
           }
 
           const user = db.users.find((entry) => entry.id === reset.userId)
           if (!user) {
-            send(res, 400, { error: 'That reset link is invalid or has expired' })
+            resetIpLimiter.record(ip)
+            send(res, 400, { error: 'That reset link or token is invalid or has expired' })
             return true
           }
 
@@ -1083,10 +1221,15 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           user.salt = salt
           user.hash = hash
 
-          // A reset invalidates every existing session and pending reset link.
+          // A reset invalidates every existing session, pending reset link, and login lockout.
           db.sessions = db.sessions.filter((session) => session.userId !== user.id)
           db.resets = db.resets.filter((entry) => entry.userId !== user.id)
+          loginLimiter.clear(user.email)
+          resetIpLimiter.clear(ip)
+          forgotEmailCooldown.delete(user.email)
           store.save()
+
+          await deliverPasswordChangedAlert(user.email)
 
           send(res, 200, { ok: true })
           return true

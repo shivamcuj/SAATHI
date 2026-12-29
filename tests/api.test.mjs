@@ -584,3 +584,174 @@ describe('AI task delay prediction endpoint', () => {
     expect(lowRisk.json.prediction.delayProbability).toBeLessThan(0.01)
   })
 })
+
+describe('password reset security', () => {
+  it('fails closed on non-loopback origins when no mailer is configured', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'saathi-reset-failclosed-'))
+    const isolatedApi = createApi({
+      dataDir: tmp,
+      appOrigin: 'https://saathi.example.com',
+      smtpConfig: null,
+    })
+    const isolatedServer = createServer(isolatedApi.handle)
+    await new Promise((resolve) => isolatedServer.listen(0, '127.0.0.1', resolve))
+    try {
+      const isolatedBase = `http://127.0.0.1:${isolatedServer.address().port}`
+      const res = await fetch(`${isolatedBase}/api/auth/forgot`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'anyone@example.com' }),
+      })
+      expect(res.status).toBe(503)
+    } finally {
+      await new Promise((resolve) => isolatedServer.close(resolve))
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces out-of-band delivery, anti-enumeration, cooldowns, session revocation, and lockouts', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'saathi-reset-sec-'))
+    const sentEmails = []
+    const isolatedApi = createApi({
+      dataDir: tmp,
+      appOrigin: 'https://saathi.example.com',
+      smtpConfig: null,
+      sendEmail: async (mail) => {
+        sentEmails.push(mail)
+      },
+    })
+    const isolatedServer = createServer(isolatedApi.handle)
+    await new Promise((resolve) => isolatedServer.listen(0, '127.0.0.1', resolve))
+    const isolatedBase = `http://127.0.0.1:${isolatedServer.address().port}`
+
+    async function isoCall(path, { method = 'GET', cookie, body } = {}) {
+      const response = await fetch(isolatedBase + path, {
+        method,
+        headers: {
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      const text = await response.text()
+      return {
+        status: response.status,
+        cookie: (response.headers.getSetCookie?.()[0] ?? '').split(';')[0],
+        json: text ? JSON.parse(text) : null,
+      }
+    }
+
+    try {
+      const reg = await isoCall('/api/auth/register', {
+        method: 'POST',
+        body: { email: 'victim@example.com', password: 'old-password-123' },
+      })
+      expect(reg.status).toBe(201)
+      const sessionCookie = reg.cookie
+
+      // Unknown email returns the same 200 shape and sends nothing (anti-enumeration)
+      const unknownForgot = await isoCall('/api/auth/forgot', {
+        method: 'POST',
+        body: { email: 'missing@example.com' },
+      })
+      expect(unknownForgot.status).toBe(200)
+      expect(unknownForgot.json.token).toBeUndefined()
+      expect(sentEmails).toHaveLength(0)
+
+      // Known email sends reset instructions out-of-band without exposing token in response
+      const knownForgot = await isoCall('/api/auth/forgot', {
+        method: 'POST',
+        body: { email: 'victim@example.com' },
+      })
+      expect(knownForgot.status).toBe(200)
+      expect(knownForgot.json.token).toBeUndefined()
+      expect(sentEmails).toHaveLength(1)
+      const resetMail = sentEmails[0]
+      expect(resetMail.to).toBe('victim@example.com')
+      expect(resetMail.text).toContain('https://saathi.example.com/?reset=')
+
+      const tokenMatch = /\?reset=([^\s]+)/.exec(resetMail.text)
+      expect(tokenMatch).not.toBeNull()
+      const token = decodeURIComponent(tokenMatch[1])
+
+      // Per-email cooldown prevents spam within 60s while still returning 200
+      const repeatForgot = await isoCall('/api/auth/forgot', {
+        method: 'POST',
+        body: { email: 'victim@example.com' },
+      })
+      expect(repeatForgot.status).toBe(200)
+      expect(sentEmails).toHaveLength(1)
+
+      // Password bounds enforced on reset
+      const tooLong = await isoCall('/api/auth/reset', {
+        method: 'POST',
+        body: { token, password: 'x'.repeat(201) },
+      })
+      expect(tooLong.status).toBe(400)
+
+      // Valid reset updates password, burns single-use token, revokes existing sessions, alerts user
+      const resetOk = await isoCall('/api/auth/reset', {
+        method: 'POST',
+        body: { token, password: 'new-strong-password-456' },
+      })
+      expect(resetOk.status).toBe(200)
+      expect(sentEmails).toHaveLength(2)
+      expect(sentEmails[1].subject).toContain('Password Changed')
+
+      // Old session cookie is invalidated
+      const staleSession = await isoCall('/api/auth/me', { cookie: sessionCookie })
+      expect(staleSession.status).toBe(401)
+
+      // Reusing the reset token is rejected
+      const replay = await isoCall('/api/auth/reset', {
+        method: 'POST',
+        body: { token, password: 'attacker-password-789' },
+      })
+      expect(replay.status).toBe(400)
+
+      // Old password fails; new password signs in
+      const oldLogin = await isoCall('/api/auth/login', {
+        method: 'POST',
+        body: { email: 'victim@example.com', password: 'old-password-123' },
+      })
+      expect(oldLogin.status).toBe(401)
+
+      const newLogin = await isoCall('/api/auth/login', {
+        method: 'POST',
+        body: { email: 'victim@example.com', password: 'new-strong-password-456' },
+      })
+      expect(newLogin.status).toBe(200)
+
+      // Brute-forcing reset tokens triggers 429 lockout (9 more bad guesses after replay above = 10 total)
+      for (let i = 0; i < 9; i++) {
+        const bad = await isoCall('/api/auth/reset', {
+          method: 'POST',
+          body: { token: `wrong-token-${i}`, password: 'some-password-123' },
+        })
+        expect(bad.status).toBe(400)
+      }
+      const lockedReset = await isoCall('/api/auth/reset', {
+        method: 'POST',
+        body: { token: 'wrong-token-final', password: 'some-password-123' },
+      })
+      expect(lockedReset.status).toBe(429)
+
+      // Flooding /api/auth/forgot from same IP triggers 429 (3 requests made above + 7 more = 10)
+      for (let i = 0; i < 7; i++) {
+        const extra = await isoCall('/api/auth/forgot', {
+          method: 'POST',
+          body: { email: `probe${i}@example.com` },
+        })
+        expect(extra.status).toBe(200)
+      }
+      const lockedForgot = await isoCall('/api/auth/forgot', {
+        method: 'POST',
+        body: { email: 'probe-final@example.com' },
+      })
+      expect(lockedForgot.status).toBe(429)
+    } finally {
+      await new Promise((resolve) => isolatedServer.close(resolve))
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})

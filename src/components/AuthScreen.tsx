@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Theme } from '../types'
 import { useAuth } from '../context/AuthContext'
@@ -14,7 +14,7 @@ import {
   SunIcon,
 } from './icons'
 
-type Mode = 'login' | 'register'
+type Mode = 'login' | 'register' | 'forgot' | 'reset'
 
 interface AuthScreenProps {
   theme: Theme
@@ -32,29 +32,59 @@ const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = 
     subtitle: 'Sign up with your email and password to start logging tasks and training AI.',
     submit: 'Create account',
   },
+  forgot: {
+    title: 'Reset Password',
+    subtitle:
+      'Enter your registered email to receive a single-use reset link and token (valid for 30 minutes).',
+    submit: 'Send reset instructions',
+  },
+  reset: {
+    title: 'Choose New Password',
+    subtitle: 'Paste the reset token from your email and choose a new password.',
+    submit: 'Update password',
+  },
 }
 
 export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
-  const { login, register } = useAuth()
+  const { login, register, forgotPassword, resetPassword } = useAuth()
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [resetToken, setResetToken] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [downloadsOpen, setDownloadsOpen] = useState(false)
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const tokenFromUrl = url.searchParams.get('reset')?.trim()
+    if (!tokenFromUrl) return
+
+    setResetToken(tokenFromUrl)
+    setMode('reset')
+    setNotice('Reset link detected. Choose a new password below.')
+    // Remove secret reset token from browser URL history and Referrer immediately.
+    url.searchParams.delete('reset')
+    const cleanUrl = `${url.pathname}${url.search}${url.hash}`
+    window.history.replaceState({}, '', cleanUrl)
+  }, [])
+
   const copy = COPY[mode]
   const isDark = theme === 'dark'
   const themeLabel = isDark ? 'Switch to light mode' : 'Switch to dark mode'
 
-  function switchMode(next: Mode) {
+  function switchMode(next: Mode, nextNotice: string | null = null) {
     setMode(next)
     setError(null)
-    setNotice(null)
+    setNotice(nextNotice)
     setPassword('')
     setConfirm('')
+    if (next !== 'reset') {
+      setResetToken('')
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -62,11 +92,31 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
     setError(null)
     setNotice(null)
 
+    if (mode === 'forgot') {
+      setBusy(true)
+      try {
+        await forgotPassword(email.trim())
+        setNotice(
+          'If an account matches that email, reset instructions have been sent (valid for 30 minutes). Check your email inbox, or the server terminal in local development.',
+        )
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not send reset instructions')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    if (mode === 'reset' && !resetToken.trim()) {
+      setError('Paste the reset token from your email')
+      return
+    }
+
     if (password.length < 8) {
       setError('Password must be at least 8 characters')
       return
     }
-    if (mode === 'register' && password !== confirm) {
+    if ((mode === 'register' || mode === 'reset') && password !== confirm) {
       setError('Passwords do not match')
       return
     }
@@ -75,8 +125,12 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
     try {
       if (mode === 'login') {
         await login(email.trim(), password)
-      } else {
+      } else if (mode === 'register') {
         await register(email.trim(), password)
+      } else {
+        await resetPassword(resetToken.trim(), password)
+        setResetToken('')
+        switchMode('login', 'Password updated cleanly. Sign in with your new password.')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
@@ -179,56 +233,91 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
         <p className="mt-1 text-xs leading-relaxed text-soft">{copy.subtitle}</p>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" aria-label={copy.title}>
-          <div>
-            <label
-              htmlFor="auth-email"
-              className="mb-1.5 block text-xs font-semibold text-soft"
-            >
-              Email address
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              required
-              autoFocus
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="name@example.com"
-              className="field text-sm"
-            />
-          </div>
-
-          <div>
-            <div className="mb-1.5 flex items-center justify-between">
+          {mode !== 'reset' && (
+            <div>
               <label
-                htmlFor="auth-password"
-                className="block text-xs font-semibold text-soft"
+                htmlFor="auth-email"
+                className="mb-1.5 block text-xs font-semibold text-soft"
               >
-                Password
+                Email address
               </label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                autoFocus
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="name@example.com"
+                className="field text-sm"
+              />
             </div>
-            <input
-              id="auth-password"
-              type="password"
-              required
-              minLength={8}
-              maxLength={200}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="At least 8 characters"
-              className="field text-sm"
-            />
-          </div>
+          )}
 
-          {mode === 'register' && (
+          {mode === 'reset' && (
+            <div>
+              <label
+                htmlFor="auth-reset-token"
+                className="mb-1.5 block text-xs font-semibold text-soft"
+              >
+                Reset token
+              </label>
+              <input
+                id="auth-reset-token"
+                type="text"
+                required
+                autoFocus
+                autoComplete="one-time-code"
+                value={resetToken}
+                onChange={(event) => setResetToken(event.target.value)}
+                placeholder="Paste the token from your reset email"
+                className="field font-mono text-xs"
+              />
+            </div>
+          )}
+
+          {mode !== 'forgot' && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label
+                  htmlFor="auth-password"
+                  className="block text-xs font-semibold text-soft"
+                >
+                  {mode === 'reset' ? 'New password' : 'Password'}
+                </label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => switchMode('forgot')}
+                    className="cursor-pointer text-xs font-semibold text-accent hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <input
+                id="auth-password"
+                type="password"
+                required
+                minLength={8}
+                maxLength={200}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="At least 8 characters"
+                className="field text-sm"
+              />
+            </div>
+          )}
+
+          {(mode === 'register' || mode === 'reset') && (
             <div>
               <label
                 htmlFor="auth-confirm"
                 className="mb-1.5 block text-xs font-semibold text-soft"
               >
-                Confirm password
+                {mode === 'reset' ? 'Confirm new password' : 'Confirm password'}
               </label>
               <input
                 id="auth-confirm"
@@ -272,6 +361,44 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
           >
             {busy ? 'Please wait…' : copy.submit}
           </button>
+
+          {mode === 'forgot' && (
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => switchMode('reset')}
+                className="cursor-pointer font-semibold text-accent hover:underline"
+              >
+                I already have a reset token
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="cursor-pointer font-medium text-soft hover:text-ink hover:underline"
+              >
+                Back to sign in
+              </button>
+            </div>
+          )}
+
+          {mode === 'reset' && (
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => switchMode('forgot')}
+                className="cursor-pointer font-semibold text-accent hover:underline"
+              >
+                Request a new token
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="cursor-pointer font-medium text-soft hover:text-ink hover:underline"
+              >
+                Back to sign in
+              </button>
+            </div>
+          )}
         </form>
       </main>
 

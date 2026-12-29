@@ -11,7 +11,7 @@ Install the latest packages directly from [GitHub Releases](https://github.com/s
 | Platform | Package / Method | Download / Build |
 | --- | --- | --- |
 | **Windows (x64)** | Installer (`.exe`) · Portable (`.zip`) | [SAATHI-Windows-Setup.exe](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Windows-Setup.exe) · [SAATHI-Windows-Portable.zip](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Windows-Portable.zip) |
-| **Android** | Offline-First APK (`2.3.0`) | [saathi-android.apk](https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk) · [Repo Raw APK](https://github.com/shivamcuj/SAATHI/raw/main/downloads/saathi-android.apk) |
+| **Android** | Offline-First APK (`2.3.1`) | [saathi-android.apk](https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk) · [Repo Raw APK](https://github.com/shivamcuj/SAATHI/raw/main/downloads/saathi-android.apk) |
 | **macOS (Universal)** | Electron `.dmg` / `.zip` | `npm install && npm run desktop:build:mac` (or enable [CI Release Workflow](docs/github-release-workflow.yml)) |
 | **Linux (x64)** | Portable (`.tar.xz`) · `AppImage` / `.deb` | [SAATHI-Linux.tar.xz](https://github.com/shivamcuj/SAATHI/releases/latest/download/SAATHI-Linux.tar.xz) (`tar -xf SAATHI-Linux.tar.xz && ./SAATHI-Linux/todo-app`) · or `npm run desktop:build:linux` for `.AppImage`/`.deb` |
 
@@ -183,6 +183,7 @@ tests/
 ## API & Storage Notes
 
 - **Authentication:** Salted `scrypt` password hashes and SHA-256 hashed opaque `todo_session` cookies (`HttpOnly`, `SameSite=Lax`, 30-day TTL; set `COOKIE_SECURE=1` over HTTPS).
+- **Secure Password Reset (`server/mailer.mjs`):** Supports free standard SMTP delivery (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `APP_ORIGIN` in `.env.example`, zero extra npm dependencies) with 256-bit single-use SHA-256-hashed tokens, anti-enumeration `200` responses, 60-second email cooldowns, IP rate limits, fail-closed checks on non-loopback hosts without SMTP, full session revocation, and password-change security alerts.
 - **Concurrency:** Personal task updates (`PUT /api/tasks`) and team task updates (`PATCH /api/teams/:teamId/tasks/:taskId`) use `If-Match` optimistic revision/version locking (`409` on conflict). Team task `DELETE` operations are idempotent.
 - **Team Endpoints:**
   - `GET / POST /api/teams`, `PATCH / DELETE /api/teams/:teamId`

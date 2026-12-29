@@ -116,11 +116,11 @@ public final class LocalApiHandler {
                 if ("GET".equals(upperMethod) && "/api/auth/me".equals(path)) {
                     return handleMeUnsafe();
                 }
-                if ("POST".equals(upperMethod) && "/api/auth/forgot".equals(path)) {
-                    return SaathiApiResponse.json(200, new JSONObject().put("ok", true));
-                }
-                if ("POST".equals(upperMethod) && "/api/auth/reset".equals(path)) {
-                    return SaathiApiResponse.error(400, "Password reset links require an online server connection");
+                if ("POST".equals(upperMethod) && ("/api/auth/forgot".equals(path) || "/api/auth/reset".equals(path))) {
+                    return SaathiApiResponse.error(
+                            503,
+                            "Password reset requires connecting to your online SAATHI server so email verification can run."
+                    );
                 }
                 if ("GET".equals(upperMethod) && "/api/me/assigned-tasks".equals(path)) {
                     return handleAssignedTasksUnsafe();

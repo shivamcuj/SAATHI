@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createSaathiServer } from './appServer.mjs'
@@ -8,6 +9,14 @@ import { createSaathiServer } from './appServer.mjs'
  * with no extra setup.
  */
 const rootDir = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const envPath = join(rootDir, '.env')
+if (existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(envPath)
+  } catch {
+    // Ignore malformed optional .env file and continue with process environment.
+  }
+}
 const distDir = join(rootDir, 'dist')
 const dataDir = process.env.DATA_DIR
   ? resolve(process.env.DATA_DIR)

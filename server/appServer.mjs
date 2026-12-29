@@ -78,6 +78,7 @@ export function createSaathiServer({ distDir, dataDir, apkFilePath, appOrigin })
         'Content-Type': type,
         'Content-Length': body.length,
         'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=31536000, immutable',
+        ...(isHtml ? { 'Referrer-Policy': 'no-referrer' } : {}),
       })
       res.end(req.method === 'HEAD' ? undefined : body)
       return
@@ -95,6 +96,7 @@ export function createSaathiServer({ distDir, dataDir, apkFilePath, appOrigin })
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': body.length,
           'Cache-Control': 'no-cache',
+          'Referrer-Policy': 'no-referrer',
         })
         res.end(req.method === 'HEAD' ? undefined : body)
         return
