@@ -1,8 +1,12 @@
 {
   "name": "todo-app",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.3.0",
+  "description": "SAATHI - AI-Ready Task and Team Productivity Platform",
+  "author": "shivamcuj <shivamcuj@users.noreply.github.com>",
+  "homepage": "https://github.com/shivamcuj/SAATHI",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -11,7 +15,91 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "cap:sync": "npm run build && npx cap sync android",
-    "cap:open": "npx cap open android"
+    "cap:open": "npx cap open android",
+    "model:sync": "python scripts/export_model.py",
+    "desktop": "npm run build && electron .",
+    "desktop:build:win": "npm run build && electron-builder --win --publish never",
+    "desktop:build:mac": "npm run build && electron-builder --mac --publish never",
+    "desktop:build:linux": "npm run build && electron-builder --linux --publish never"
+  },
+  "build": {
+    "appId": "com.saathi.todo",
+    "productName": "SAATHI",
+    "directories": {
+      "output": "dist-desktop",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "src/lib/delayCore.js",
+      "src/lib/delayModelData.json",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "artifactName": "SAATHI-Windows-Portable.${ext}",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "SAATHI-Windows-Setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "artifactName": "SAATHI-macOS.${ext}",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "SAATHI-macOS.dmg"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Utility",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "appImage": {
+      "artifactName": "SAATHI-Linux.AppImage"
+    },
+    "deb": {
+      "artifactName": "SAATHI-Linux.deb"
+    }
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",
@@ -31,6 +119,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^41.10.3",
+    "electron-builder": "^26.18.0",
     "jsdom": "^31.0.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",

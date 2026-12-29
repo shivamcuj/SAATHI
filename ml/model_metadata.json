@@ -1,0 +1,47 @@
+{
+  "model_class": "HistGradientBoostingClassifier",
+  "training_file": "train.csv",
+  "training_rows": 4000,
+  "positive_class_rate": 0.3648,
+  "target_column": "is_delayed",
+  "features": [
+    "Priority",
+    "Repeated Task",
+    "allocated_lead_days"
+  ],
+  "hyperparameters": {
+    "max_iter": 200,
+    "learning_rate": 0.05,
+    "max_depth": 3,
+    "max_leaf_nodes": 7,
+    "min_samples_leaf": 25,
+    "l2_regularization": 1.0,
+    "random_state": 42
+  },
+  "cv_metrics_train_only": {
+    "n_splits": 5,
+    "roc_auc_oof": 0.9399,
+    "roc_auc_fold_mean": 0.9408,
+    "roc_auc_fold_std": 0.0081,
+    "log_loss_oof": 0.2873,
+    "accuracy_oof": 0.8575,
+    "precision_oof": 0.8285,
+    "recall_oof": 0.7683,
+    "f1_oof": 0.7973,
+    "confusion_matrix_oof": [
+      [
+        2309,
+        232
+      ],
+      [
+        338,
+        1121
+      ]
+    ],
+    "permutation_importance_roc_auc": {
+      "Priority": 0.1594,
+      "Repeated Task": 0.1087,
+      "allocated_lead_days": 0.0724
+    }
+  }
+}

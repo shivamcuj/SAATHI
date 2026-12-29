@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { AssigneeOption, Priority, RecurrenceCadence } from '../types'
+import type { AssigneeOption, Priority, RecurrenceCadence, Task } from '../types'
+import { useNow } from '../context/NowContext'
+import { analyzeNewTaskPrediction, predictDelayProbability } from '../lib/delayModel'
 import { PRIORITIES, PRIORITY_META } from '../lib/priority'
 import { getTagColor } from '../lib/tasks'
 import { RECURRENCE_OPTIONS, TASK_CATEGORIES } from '../types'
 import { DeadlineFields } from './DeadlineFields'
-import { AlertCircleIcon, ChevronDownIcon, ClockIcon, PlusIcon, TagIcon, UsersIcon } from './icons'
+import { AlertCircleIcon, ChevronDownIcon, ClockIcon, PlusIcon, SparklesIcon, TagIcon, UsersIcon } from './icons'
 
 interface AddTaskFormProps {
   onAdd: (
@@ -22,9 +24,12 @@ interface AddTaskFormProps {
   /** Shown so a new team task can go straight to one, several, or all teammates. */
   assignees?: AssigneeOption[]
   defaultAssigneeId?: string
+  /** Current workspace tasks used for live backlog workload context. */
+  existingTasks?: Task[]
 }
 
-export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskFormProps) {
+export function AddTaskForm({ onAdd, assignees, defaultAssigneeId, existingTasks }: AddTaskFormProps) {
+  const now = useNow()
   const [text, setText] = useState('')
   const [priority, setPriority] = useState<Priority>('medium')
   const [category, setCategory] = useState('Software Engineering')
@@ -159,6 +164,35 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
       setSubmitting(false)
     }
   }
+
+  const showPrediction =
+    text.trim().length > 0 ||
+    dueDate !== '' ||
+    priority !== 'medium' ||
+    repeatedTask !== 'None'
+
+  const prediction = useMemo(
+    () =>
+      analyzeNewTaskPrediction(
+        { priority, repeatedTask, dueDate: dueDate || null, now },
+        existingTasks,
+      ),
+    [priority, repeatedTask, dueDate, now, existingTasks],
+  )
+
+  const dailyHabitRiskPct = useMemo(
+    () =>
+      prediction.suggestRecurringHabit
+        ? Math.round(
+            predictDelayProbability({
+              priority,
+              repeatedTask: 'Daily',
+              allocatedLeadDays: prediction.leadDays,
+            }) * 100,
+          )
+        : null,
+    [prediction.suggestRecurringHabit, prediction.leadDays, priority],
+  )
 
   return (
     <form
@@ -434,6 +468,112 @@ export function AddTaskForm({ onAdd, assignees, defaultAssigneeId }: AddTaskForm
           }}
         />
       </fieldset>
+
+      {/* AI Delay Prediction & Advisor (trained HistGradientBoostingClassifier) */}
+      {showPrediction && (
+        <section
+          aria-label="AI delivery prediction"
+          className="mt-3 rounded-xl border border-line bg-surface/90 p-3 shadow-2xs transition-all"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent-soft text-accent"
+              >
+                <SparklesIcon size={13} />
+              </span>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-soft">
+                AI Delivery Forecast
+              </span>
+              <span
+                data-testid="ai-risk-badge"
+                className={`chip px-2 py-0.5 text-[11px] font-bold ${
+                  prediction.riskLevel === 'high'
+                    ? 'bg-bad-soft text-bad'
+                    : prediction.riskLevel === 'moderate'
+                      ? 'bg-warn-soft text-warn'
+                      : 'bg-good-soft text-good'
+                }`}
+              >
+                {prediction.riskLevel === 'high'
+                  ? `High Delay Risk · ${Math.round(prediction.delayProbability * 100)}%`
+                  : prediction.riskLevel === 'moderate'
+                    ? `Moderate Risk · ${Math.round(prediction.delayProbability * 100)}%`
+                    : `Likely On Time · ${Math.round(prediction.onTimeProbability * 100)}%`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 text-[10px] font-semibold text-faint">
+              {prediction.backlogContext && prediction.backlogContext.overdueTasks > 0 && (
+                <span className="rounded-md bg-bad-soft/70 px-1.5 py-0.5 text-bad">
+                  {prediction.backlogContext.overdueTasks} overdue open
+                </span>
+              )}
+              <span>
+                GBDT · {Math.round(prediction.modelInfo.rocAucOof * 1000) / 10}% AUC
+              </span>
+            </div>
+          </div>
+
+          {/* Risk Meter */}
+          <div
+            aria-hidden="true"
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-sunken"
+          >
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                prediction.riskLevel === 'high'
+                  ? 'bg-bad'
+                  : prediction.riskLevel === 'moderate'
+                    ? 'bg-warn'
+                    : 'bg-good'
+              }`}
+              style={{ width: `${Math.max(4, Math.round(prediction.delayProbability * 100))}%` }}
+            />
+          </div>
+
+          <p className="mt-2 text-xs text-soft">{prediction.summary}</p>
+
+          {(prediction.recommendedPriority ||
+            prediction.recommendedDueDate ||
+            prediction.suggestRecurringHabit) && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-faint mr-0.5">AI tips:</span>
+
+              {prediction.recommendedDueDate && prediction.recommendedLeadDays !== null && (
+                <button
+                  type="button"
+                  onClick={() => setDueDate(prediction.recommendedDueDate!)}
+                  className="btn btn-quiet rounded-lg border border-accent/30 bg-accent-soft/50 px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-soft"
+                >
+                  Set {prediction.recommendedLeadDays}d deadline ({Math.round((prediction.recommendedLeadRisk ?? 0) * 100)}% risk)
+                </button>
+              )}
+
+              {prediction.recommendedPriority && (
+                <button
+                  type="button"
+                  onClick={() => setPriority(prediction.recommendedPriority!)}
+                  className="btn btn-quiet rounded-lg border border-accent/30 bg-accent-soft/50 px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-soft"
+                >
+                  Raise to {PRIORITY_META[prediction.recommendedPriority].label} ({Math.round((prediction.recommendedPriorityRisk ?? 0) * 100)}% risk)
+                </button>
+              )}
+
+              {prediction.suggestRecurringHabit && dailyHabitRiskPct !== null && (
+                <button
+                  type="button"
+                  onClick={() => setRepeatedTask('Daily')}
+                  className="btn btn-quiet rounded-lg border border-accent/30 bg-accent-soft/50 px-2.5 py-1 text-[11px] font-semibold text-accent-ink hover:bg-accent-soft"
+                >
+                  Make Daily habit ({dailyHabitRiskPct}% risk)
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
     </form>
   )
 }

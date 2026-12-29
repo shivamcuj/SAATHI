@@ -14,6 +14,7 @@ import {
   setPersonalDirty,
 } from '../src/lib/offlineQueue'
 import { computeReminderTrigger } from '../src/lib/notifications'
+import { getPlatformDownloads, isDesktopApp } from '../src/lib/capacitor'
 import type { Task, Team, TeamTask } from '../src/types'
 
 function sampleTask(overrides: Partial<Task> = {}): Task {
@@ -133,5 +134,16 @@ describe('offline queue & mobile caching', () => {
     // Completed task -> no trigger
     const doneTask = sampleTask({ dueDate: '2026-12-01', done: true })
     expect(computeReminderTrigger(doneTask, now)).toBeNull()
+  })
+
+  it('exposes release download entries for Windows, macOS, Linux, and Android', () => {
+    const downloads = getPlatformDownloads()
+    expect(downloads.map((d) => d.id)).toEqual(['windows', 'android', 'mac', 'linux'])
+    expect(downloads.find((d) => d.id === 'windows')?.primaryUrl).toContain('SAATHI-Windows-Setup.exe')
+    expect(downloads.find((d) => d.id === 'windows')?.secondaryUrl).toContain('SAATHI-Windows-Portable.zip')
+    expect(downloads.find((d) => d.id === 'android')?.secondaryUrl).toContain('saathi-android.apk')
+    expect(downloads.find((d) => d.id === 'mac')?.buildCommand).toContain('desktop:build:mac')
+    expect(downloads.find((d) => d.id === 'linux')?.buildCommand).toContain('desktop:build:linux')
+    expect(isDesktopApp()).toBe(false)
   })
 })

@@ -552,3 +552,35 @@ describe('team activity log and post-creation edits', () => {
     expect(activityRes.json.activity[0].taskText).toBe('Ship v2 UX')
   })
 })
+
+describe('AI task delay prediction endpoint', () => {
+  it('returns trained GBDT delay predictions and recommendations for signed-in users', async () => {
+    const anon = await call('/api/predict', {
+      method: 'POST',
+      body: { priority: 'low', repeatedTask: 'None', allocatedLeadDays: 14 },
+    })
+    expect(anon.status).toBe(401)
+
+    const cookie = await register('predict-user@example.com')
+    const highRisk = await call('/api/predict', {
+      method: 'POST',
+      cookie,
+      body: { priority: 'low', repeatedTask: 'None', allocatedLeadDays: 14 },
+    })
+    expect(highRisk.status).toBe(200)
+    expect(highRisk.json.prediction.riskLevel).toBe('high')
+    expect(highRisk.json.prediction.delayProbability).toBeCloseTo(0.9937, 3)
+    expect(highRisk.json.prediction.recommendedPriority).toBe('urgent')
+    expect(highRisk.json.prediction.recommendedPriorityRisk).toBeLessThan(0.1)
+    expect(highRisk.json.prediction.suggestRecurringHabit).toBe(true)
+
+    const lowRisk = await call('/api/predict', {
+      method: 'POST',
+      cookie,
+      body: { priority: 'urgent', repeatedTask: 'Daily', allocatedLeadDays: 1 },
+    })
+    expect(lowRisk.status).toBe(200)
+    expect(lowRisk.json.prediction.riskLevel).toBe('low')
+    expect(lowRisk.json.prediction.delayProbability).toBeLessThan(0.01)
+  })
+})

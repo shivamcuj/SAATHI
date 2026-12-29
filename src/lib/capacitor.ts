@@ -128,6 +128,49 @@ export function subscribeToNetworkStatus(onChange: (connected: boolean) => void)
 
 export const ANDROID_APK_RELEASE_URL =
   'https://github.com/shivamcuj/SAATHI/releases/latest/download/saathi-android.apk'
+export const GITHUB_RELEASES_URL = 'https://github.com/shivamcuj/SAATHI/releases'
+export const GITHUB_LATEST_RELEASE_DOWNLOAD =
+  'https://github.com/shivamcuj/SAATHI/releases/latest/download'
+
+export type ClientPlatform = 'windows' | 'mac' | 'linux' | 'android' | 'other'
+
+export interface PlatformDownloadOption {
+  id: Exclude<ClientPlatform, 'other'>
+  name: string
+  subtitle: string
+  status: 'prebuilt' | 'source'
+  primaryLabel: string
+  primaryUrl: string
+  primaryFilename?: string
+  secondaryLabel?: string
+  secondaryUrl?: string
+  secondaryFilename?: string
+  buildCommand?: string
+}
+
+/** True when running inside the packaged SAATHI Electron desktop app. */
+export function isDesktopApp(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && navigator.userAgent.includes('SaathiDesktop/')
+  } catch {
+    return false
+  }
+}
+
+/** True when already running inside either the native Android APK or Desktop app. */
+export function isStandaloneClient(): boolean {
+  return isNativeApp() || isDesktopApp()
+}
+
+export function detectClientPlatform(): ClientPlatform {
+  if (typeof navigator === 'undefined') return 'other'
+  const ua = navigator.userAgent.toLowerCase()
+  if (ua.includes('android')) return 'android'
+  if (ua.includes('win')) return 'windows'
+  if (ua.includes('mac')) return 'mac'
+  if (ua.includes('linux') || ua.includes('x11')) return 'linux'
+  return 'other'
+}
 
 /**
  * Resolves the Android APK download URL: serves directly from the local Node/Vite
@@ -147,4 +190,52 @@ export function getAndroidApkDownloadUrl(): string {
     }
   }
   return ANDROID_APK_RELEASE_URL
+}
+
+/** Platform release download links for Windows, macOS, Linux, and Android. */
+export function getPlatformDownloads(): PlatformDownloadOption[] {
+  return [
+    {
+      id: 'windows',
+      name: 'Windows',
+      subtitle: 'Windows 10 / 11 (x64 · Offline Desktop + AI Predictor)',
+      status: 'prebuilt',
+      primaryLabel: 'Installer (.exe)',
+      primaryUrl: `${GITHUB_LATEST_RELEASE_DOWNLOAD}/SAATHI-Windows-Setup.exe`,
+      primaryFilename: 'SAATHI-Windows-Setup.exe',
+      secondaryLabel: 'Portable (.zip)',
+      secondaryUrl: `${GITHUB_LATEST_RELEASE_DOWNLOAD}/SAATHI-Windows-Portable.zip`,
+      secondaryFilename: 'SAATHI-Windows-Portable.zip',
+    },
+    {
+      id: 'android',
+      name: 'Android',
+      subtitle: 'Offline-first APK + Home Screen Widget + Sync',
+      status: 'prebuilt',
+      primaryLabel: 'Download APK',
+      primaryUrl: getAndroidApkDownloadUrl(),
+      primaryFilename: 'saathi-android.apk',
+      secondaryLabel: 'GitHub Release APK',
+      secondaryUrl: ANDROID_APK_RELEASE_URL,
+      secondaryFilename: 'saathi-android.apk',
+    },
+    {
+      id: 'mac',
+      name: 'macOS',
+      subtitle: 'Apple Silicon & Intel (Electron Desktop · Build via source/CI)',
+      status: 'source',
+      primaryLabel: 'Release Page',
+      primaryUrl: `${GITHUB_RELEASES_URL}/latest`,
+      buildCommand: 'npm install && npm run desktop:build:mac',
+    },
+    {
+      id: 'linux',
+      name: 'Linux',
+      subtitle: 'AppImage & Debian / Ubuntu (Electron Desktop · Build via source/CI)',
+      status: 'source',
+      primaryLabel: 'Release Page',
+      primaryUrl: `${GITHUB_RELEASES_URL}/latest`,
+      buildCommand: 'npm install && npm run desktop:build:linux',
+    },
+  ]
 }

@@ -8,3 +8,4 @@ dist-ssr
 coverage
 *.tsbuildinfo
 server/data
+dist-desktop

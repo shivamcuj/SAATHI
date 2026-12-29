@@ -1,0 +1,143 @@
+name: Release Cross-Platform Apps
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.3.0)'
+        required: true
+        default: 'v2.3.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" || true
+
+      - name: Install dependencies & sync Capacitor
+        run: |
+          npm ci
+          npm test
+          npm run cap:sync
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleDebug
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: saathi-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.os_name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            os_name: windows
+            flag: --win
+          - os: macos-latest
+            os_name: macos
+            flag: --mac
+          - os: ubuntu-latest
+            os_name: linux
+            flag: --linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package Electron app (${{ matrix.os_name }})
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder ${{ matrix.flag }} --publish never
+
+      - name: Upload desktop installers (${{ matrix.os_name }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: saathi-desktop-${{ matrix.os_name }}
+          path: |
+            dist-desktop/*.exe
+            dist-desktop/*.zip
+            dist-desktop/*.dmg
+            dist-desktop/*.AppImage
+            dist-desktop/*.deb
+
+  publish-release:
+    name: Publish Multi-Platform Release
+    needs: [build-android, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Prepare canonical release files
+        shell: bash
+        run: |
+          mkdir -p upload-assets
+          if [ -f release-artifacts/saathi-android-apk/app-debug.apk ]; then
+            cp release-artifacts/saathi-android-apk/app-debug.apk upload-assets/saathi-android.apk
+          fi
+          for dir in release-artifacts/saathi-desktop-*; do
+            [ -d "$dir" ] || continue
+            for f in "$dir"/*; do
+              [ -f "$f" ] && cp "$f" upload-assets/
+            done
+          done
+          ls -lh upload-assets
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --latest --title "SAATHI $TAG — Windows, macOS, Linux & Android" --notes "Cross-platform SAATHI release with offline-first AI delay risk predictions, Home Screen Widget, and desktop installers." upload-assets/*
+          else
+            gh release upload "$TAG" --clobber upload-assets/*
+          fi

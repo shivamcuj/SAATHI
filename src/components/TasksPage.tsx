@@ -301,7 +301,7 @@ export function TasksPage({ onOpenTeam }: TasksPageProps) {
 
       {/* Main Elevated Tasks Panel */}
       <main className="panel rise-in overflow-hidden shadow-card">
-        <AddTaskForm onAdd={handleAdd} />
+        <AddTaskForm onAdd={handleAdd} existingTasks={tasks} />
         <Toolbar
           filter={filter}
           onFilterChange={setFilter}

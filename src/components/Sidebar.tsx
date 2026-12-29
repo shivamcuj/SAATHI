@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Team, WorkspaceView } from '../types'
-import { getAndroidApkDownloadUrl, isNativeApp } from '../lib/capacitor'
+import { isStandaloneClient } from '../lib/capacitor'
+import { DownloadAppsModal } from './DownloadAppsModal'
 import { CheckIcon, DownloadIcon, PlusIcon, StarIcon, UsersIcon } from './icons'
 
 interface SidebarProps {
@@ -43,6 +44,7 @@ export function Sidebar({
   const [name, setName] = useState('')
   const [saving, setSaving] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
+  const [downloadsOpen, setDownloadsOpen] = useState(false)
 
   function select(next: WorkspaceView) {
     onSelect(next)
@@ -236,16 +238,17 @@ export function Sidebar({
         </div>
       </nav>
 
-      {!isNativeApp() && (
-        <a
-          href={getAndroidApkDownloadUrl()}
-          download="saathi-android.apk"
-          className="flex items-center justify-center gap-2 rounded-xl border border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent/40 hover:bg-accent-soft/60 hover:text-accent-ink"
+      {!isStandaloneClient() && (
+        <button
+          type="button"
+          onClick={() => setDownloadsOpen(true)}
+          className="flex items-center justify-center gap-2 rounded-xl border border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-accent/40 hover:bg-accent-soft/60 hover:text-accent-ink cursor-pointer"
         >
           <DownloadIcon size={14} className="text-accent" />
-          <span>Download Android APK</span>
-        </a>
+          <span>Download Apps (Win / Mac / Linux / APK)</span>
+        </button>
       )}
+      <DownloadAppsModal open={downloadsOpen} onClose={() => setDownloadsOpen(false)} />
 
       {/* User Status Bar */}
       <div className="flex items-center gap-3 border-t border-line pt-4">

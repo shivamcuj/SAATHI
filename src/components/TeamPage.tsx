@@ -692,6 +692,7 @@ export function TeamPage({
             onAdd={handleAdd}
             assignees={assignees}
             defaultAssigneeId={userId}
+            existingTasks={board.tasks}
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-sunken/20 px-4 py-2.5 sm:px-5">

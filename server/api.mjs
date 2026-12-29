@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createStore } from './store.mjs'
+import { predictTaskDelay } from './predict.mjs'
 import {
   MIN_PASSWORD_LENGTH,
   RESET_TTL_MS,
@@ -1177,6 +1178,19 @@ export function createApi({ dataDir, appOrigin = 'http://localhost:5173', onRese
           store.save()
 
           send(res, 200, { tasks, revision }, { ETag: `"${revision}"` })
+          return true
+        }
+
+        case 'POST /api/predict': {
+          const user = userFromRequest(req)
+          if (!user) {
+            send(res, 401, { error: 'Not signed in' })
+            return true
+          }
+          const body = await readJsonBody(req)
+          assertObjectBody(body)
+          const prediction = predictTaskDelay(body, db.tasks[user.id] ?? [])
+          send(res, 200, { prediction })
           return true
         }
       }

@@ -404,3 +404,16 @@ export async function getTeamActivity(teamId: string): Promise<TeamActivityEntry
   )
   return Array.isArray(data.activity) ? data.activity : []
 }
+
+export async function predictTaskDelay(input: {
+  priority: Priority
+  repeatedTask?: RecurrenceCadence
+  dueDate?: string | null
+  allocatedLeadDays?: number | null
+}): Promise<import('./delayModel').TaskPrediction> {
+  const data = await request<{ prediction: import('./delayModel').TaskPrediction }>('/api/predict', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return data.prediction
+}

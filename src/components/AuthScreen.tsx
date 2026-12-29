@@ -2,8 +2,9 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Theme } from '../types'
 import { useAuth } from '../context/AuthContext'
-import { getAndroidApkDownloadUrl, isNativeApp } from '../lib/capacitor'
+import { isStandaloneClient } from '../lib/capacitor'
 import { isSupabaseConfigured } from '../lib/supabase'
+import { DownloadAppsModal } from './DownloadAppsModal'
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -42,6 +43,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [downloadsOpen, setDownloadsOpen] = useState(false)
 
   const copy = COPY[mode]
   const isDark = theme === 'dark'
@@ -275,19 +277,20 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
 
       <div className="mt-5 space-y-3 text-center text-xs text-faint">
         <p>Simple authentication: email and password. Fully compatible with Supabase SQL telemetry backend.</p>
-        {!isNativeApp() && (
+        {!isStandaloneClient() && (
           <div>
-            <a
-              href={getAndroidApkDownloadUrl()}
-              download="saathi-android.apk"
-              className="btn btn-quiet inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-ink"
+            <button
+              type="button"
+              onClick={() => setDownloadsOpen(true)}
+              className="btn btn-quiet inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-ink cursor-pointer"
             >
               <DownloadIcon size={14} className="text-accent" />
-              <span>Download Android App (.apk)</span>
-            </a>
+              <span>Download App (Windows / Mac / Linux / Android)</span>
+            </button>
           </div>
         )}
       </div>
+      <DownloadAppsModal open={downloadsOpen} onClose={() => setDownloadsOpen(false)} />
     </div>
   )
 }
