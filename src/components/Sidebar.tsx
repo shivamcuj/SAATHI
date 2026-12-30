@@ -13,6 +13,8 @@ interface SidebarProps {
   email: string
   onSelect: (view: WorkspaceView) => void
   onCreateTeam: (name: string) => Promise<void>
+  /** Opens account security & recovery settings modal. */
+  onOpenSecurity?: () => void
   /** Closes the mobile drawer after navigating. */
   onNavigate?: () => void
   /** Distinguishes the desktop and drawer copies of the new-team form. */
@@ -36,6 +38,7 @@ export function Sidebar({
   email,
   onSelect,
   onCreateTeam,
+  onOpenSecurity,
   onNavigate,
   idPrefix = 'sidebar',
 }: SidebarProps) {
@@ -251,25 +254,39 @@ export function Sidebar({
       <DownloadAppsModal open={downloadsOpen} onClose={() => setDownloadsOpen(false)} />
 
       {/* User Status Bar */}
-      <div className="flex items-center gap-3 border-t border-line pt-4">
-        <div className="relative">
-          <span
-            aria-hidden="true"
-            className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent-ink"
+      <div className="space-y-2 border-t border-line pt-4">
+        <div className="flex items-center gap-3">
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent-ink"
+            >
+              {initial(email)}
+            </span>
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-good"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="eyebrow text-[10px]">Signed in as</p>
+            <p className="truncate text-xs font-medium text-ink" title={email}>
+              {email}
+            </p>
+          </div>
+        </div>
+        {onOpenSecurity && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSecurity()
+              onNavigate?.()
+            }}
+            className="w-full rounded-lg border border-line bg-sunken px-2.5 py-1.5 text-left text-[11px] font-semibold text-soft transition-colors hover:border-accent/40 hover:text-ink cursor-pointer"
           >
-            {initial(email)}
-          </span>
-          <span
-            aria-hidden="true"
-            className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-good"
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="eyebrow text-[10px]">Signed in as</p>
-          <p className="truncate text-xs font-medium text-ink" title={email}>
-            {email}
-          </p>
-        </div>
+            Security, Recovery Key &amp; Email Reset
+          </button>
+        )}
       </div>
     </div>
   )

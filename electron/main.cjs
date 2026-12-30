@@ -1,4 +1,5 @@
 const { app, BrowserWindow, shell } = require('electron')
+const { existsSync } = require('node:fs')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -11,16 +12,27 @@ app.userAgentFallback = `${app.userAgentFallback} SaathiDesktop/1.0`
 
 async function startEmbeddedServer() {
   const rootDir = join(__dirname, '..')
+  const userDataDir = app.getPath('userData')
+  const userEnvFile = join(userDataDir, '.env')
+  if (existsSync(userEnvFile) && typeof process.loadEnvFile === 'function') {
+    try {
+      process.loadEnvFile(userEnvFile)
+    } catch {
+      // Ignore malformed optional .env file inside userData.
+    }
+  }
+
   const appServerUrl = pathToFileURL(join(rootDir, 'server', 'appServer.mjs')).href
   const { createSaathiServer } = await import(appServerUrl)
 
   const distDir = join(rootDir, 'dist')
-  const dataDir = join(app.getPath('userData'), 'saathi-data')
+  const dataDir = join(userDataDir, 'saathi-data')
   const server = createSaathiServer({
     distDir,
     dataDir,
     apkFilePath: null,
-    appOrigin: 'http://127.0.0.1',
+    appOrigin: () => serverUrl || 'http://127.0.0.1',
+    desktopApp: true,
   })
 
   await new Promise((resolve, reject) => {

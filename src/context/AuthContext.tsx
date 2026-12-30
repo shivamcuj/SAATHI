@@ -13,9 +13,11 @@ import {
   getMe,
   login as apiLogin,
   logout as apiLogout,
-  register as apiRegister,
+  registerWithRecovery as apiRegisterWithRecovery,
   forgotPassword as apiForgotPassword,
   resetPassword as apiResetPassword,
+  recoverWithKey as apiRecoverWithKey,
+  rotateRecoveryKey as apiRotateRecoveryKey,
   type ApiUser,
 } from '../lib/api'
 
@@ -27,12 +29,17 @@ interface AuthContextValue {
   status: AuthStatus
   /** True after a data request was rejected with a 401. */
   sessionExpired: boolean
+  /** Newly issued recovery key waiting for the user to copy/download after signup. */
+  pendingRecoveryKey: string | null
+  dismissPendingRecoveryKey: () => void
   retry: () => Promise<void>
   login: (email: string, password: string) => Promise<void>
   register: (email: string, password: string) => Promise<void>
   logout: () => Promise<void>
   forgotPassword: (email: string) => Promise<void>
   resetPassword: (token: string, password: string) => Promise<void>
+  recoverWithKey: (email: string, recoveryKey: string, password: string) => Promise<string | null>
+  rotateRecoveryKey: (currentPassword: string) => Promise<string>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -62,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<ApiUser | null>(null)
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [sessionExpired, setSessionExpired] = useState(false)
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(null)
   const mounted = useRef(true)
 
   const checkSession = useCallback(async () => {
@@ -112,14 +120,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const nextUser = await apiLogin(email, password)
     setUser(nextUser)
     saveCachedUser(nextUser)
+    setPendingRecoveryKey(null)
     setSessionExpired(false)
     setStatus('ready')
   }, [])
 
   const register = useCallback(async (email: string, password: string) => {
-    const nextUser = await apiRegister(email, password)
+    const { user: nextUser, recoveryKey } = await apiRegisterWithRecovery(email, password)
     setUser(nextUser)
     saveCachedUser(nextUser)
+    setPendingRecoveryKey(recoveryKey)
     setSessionExpired(false)
     setStatus('ready')
   }, [])
@@ -134,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     setUser(null)
     saveCachedUser(null)
+    setPendingRecoveryKey(null)
     setSessionExpired(false)
   }, [])
 
@@ -145,28 +156,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await apiResetPassword(token, password)
   }, [])
 
+  const recoverWithKey = useCallback(
+    async (email: string, recoveryKey: string, password: string) => {
+      const result = await apiRecoverWithKey(email, recoveryKey, password)
+      return result.recoveryKey
+    },
+    [],
+  )
+
+  const rotateRecoveryKey = useCallback(async (currentPassword: string) => {
+    const { recoveryKey, user: updatedUser } = await apiRotateRecoveryKey(currentPassword)
+    setUser(updatedUser)
+    saveCachedUser(updatedUser)
+    return recoveryKey
+  }, [])
+
+  const dismissPendingRecoveryKey = useCallback(() => {
+    setPendingRecoveryKey(null)
+  }, [])
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       status,
       sessionExpired,
+      pendingRecoveryKey,
+      dismissPendingRecoveryKey,
       retry: checkSession,
       login,
       register,
       logout,
       forgotPassword,
       resetPassword,
+      recoverWithKey,
+      rotateRecoveryKey,
     }),
     [
       user,
       status,
       sessionExpired,
+      pendingRecoveryKey,
+      dismissPendingRecoveryKey,
       checkSession,
       login,
       register,
       logout,
       forgotPassword,
       resetPassword,
+      recoverWithKey,
+      rotateRecoveryKey,
     ],
   )
 

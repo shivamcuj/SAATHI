@@ -13,6 +13,31 @@ export interface ApiUser {
   id: string
   email: string
   createdAt: number
+  hasRecoveryKey?: boolean
+}
+
+export interface ResetCapabilities {
+  emailConfigured: boolean
+  loopbackConsole: boolean
+  desktopApp: boolean
+  canConfigureSmtp: boolean
+  recoveryKeySupported: boolean
+}
+
+export interface SmtpStatus {
+  configured: boolean
+  source: 'env' | 'saved' | 'none'
+  host: string
+  port: number
+  secure: boolean
+  user: string
+  from: string
+  canConfigure: boolean
+}
+
+export interface RegisterResult {
+  user: ApiUser
+  recoveryKey: string | null
 }
 
 /** An error raised by the API, carrying the HTTP status (0 = unreachable). */
@@ -94,6 +119,16 @@ function parseUser(data: unknown): ApiUser {
   return user
 }
 
+function parseRegisterResult(data: unknown): RegisterResult {
+  const user = parseUser(data)
+  const record = asRecord(data)
+  const recoveryKey =
+    record && typeof record.recoveryKey === 'string' && record.recoveryKey.trim()
+      ? record.recoveryKey.trim()
+      : null
+  return { user, recoveryKey }
+}
+
 /** The signed-in user, or null when the session cookie is missing/expired. */
 export async function getMe(): Promise<ApiUser | null> {
   try {
@@ -104,13 +139,20 @@ export async function getMe(): Promise<ApiUser | null> {
   }
 }
 
-export async function register(email: string, password: string): Promise<ApiUser> {
-  return parseUser(
+export async function registerWithRecovery(
+  email: string,
+  password: string,
+): Promise<RegisterResult> {
+  return parseRegisterResult(
     await request<unknown>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
   )
+}
+
+export async function register(email: string, password: string): Promise<ApiUser> {
+  return (await registerWithRecovery(email, password)).user
 }
 
 export async function login(email: string, password: string): Promise<ApiUser> {
@@ -126,6 +168,17 @@ export async function logout(): Promise<void> {
   await request<unknown>('/api/auth/logout', { method: 'POST' })
 }
 
+export async function getResetCapabilities(): Promise<ResetCapabilities> {
+  const data = asRecord(await request<unknown>('/api/auth/reset-capabilities'))
+  return {
+    emailConfigured: Boolean(data?.emailConfigured),
+    loopbackConsole: Boolean(data?.loopbackConsole),
+    desktopApp: Boolean(data?.desktopApp),
+    canConfigureSmtp: Boolean(data?.canConfigureSmtp),
+    recoveryKeySupported: data?.recoveryKeySupported !== false,
+  }
+}
+
 export async function forgotPassword(email: string): Promise<void> {
   await request<unknown>('/api/auth/forgot', {
     method: 'POST',
@@ -137,6 +190,68 @@ export async function resetPassword(token: string, password: string): Promise<vo
   await request<unknown>('/api/auth/reset', {
     method: 'POST',
     body: JSON.stringify({ token, password }),
+  })
+}
+
+export async function recoverWithKey(
+  email: string,
+  recoveryKey: string,
+  password: string,
+): Promise<{ recoveryKey: string | null }> {
+  const data = asRecord(
+    await request<unknown>('/api/auth/recover', {
+      method: 'POST',
+      body: JSON.stringify({ email, recoveryKey, password }),
+    }),
+  )
+  return {
+    recoveryKey:
+      typeof data?.recoveryKey === 'string' && data.recoveryKey.trim()
+        ? data.recoveryKey.trim()
+        : null,
+  }
+}
+
+export async function rotateRecoveryKey(currentPassword: string): Promise<{ recoveryKey: string; user: ApiUser }> {
+  const data = asRecord(
+    await request<unknown>('/api/auth/recovery-key', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    }),
+  )
+  if (typeof data?.recoveryKey !== 'string' || !data.recoveryKey.trim()) {
+    throw new ApiError(500, 'Server did not return a recovery key')
+  }
+  return { recoveryKey: data.recoveryKey.trim(), user: parseUser(data) }
+}
+
+export async function getSmtpStatus(): Promise<SmtpStatus> {
+  const data = asRecord(await request<unknown>('/api/auth/smtp'))
+  return {
+    configured: Boolean(data?.configured),
+    source: data?.source === 'env' || data?.source === 'saved' ? data.source : 'none',
+    host: typeof data?.host === 'string' ? data.host : '',
+    port: typeof data?.port === 'number' ? data.port : 587,
+    secure: Boolean(data?.secure),
+    user: typeof data?.user === 'string' ? data.user : '',
+    from: typeof data?.from === 'string' ? data.from : '',
+    canConfigure: Boolean(data?.canConfigure),
+  }
+}
+
+export async function saveSmtpSettings(payload: {
+  currentPassword: string
+  host: string
+  port: number
+  secure: boolean
+  user: string
+  pass: string
+  from?: string
+  verify?: boolean
+}): Promise<void> {
+  await request<unknown>('/api/auth/smtp', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
   })
 }
 

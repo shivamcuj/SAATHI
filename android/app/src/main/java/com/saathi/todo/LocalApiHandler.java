@@ -116,10 +116,20 @@ public final class LocalApiHandler {
                 if ("GET".equals(upperMethod) && "/api/auth/me".equals(path)) {
                     return handleMeUnsafe();
                 }
-                if ("POST".equals(upperMethod) && ("/api/auth/forgot".equals(path) || "/api/auth/reset".equals(path))) {
+                if ("GET".equals(upperMethod) && "/api/auth/reset-capabilities".equals(path)) {
+                    return SaathiApiResponse.json(200, new JSONObject()
+                            .put("emailConfigured", false)
+                            .put("loopbackConsole", false)
+                            .put("desktopApp", false)
+                            .put("canConfigureSmtp", false)
+                            .put("recoveryKeySupported", false));
+                }
+                if (path.equals("/api/auth/forgot") || path.equals("/api/auth/reset")
+                        || path.equals("/api/auth/recover") || path.equals("/api/auth/recovery-key")
+                        || path.equals("/api/auth/smtp")) {
                     return SaathiApiResponse.error(
                             503,
-                            "Password reset requires connecting to your online SAATHI server so email verification can run."
+                            "Password recovery and email settings require connecting to your online SAATHI server."
                     );
                 }
                 if ("GET".equals(upperMethod) && "/api/me/assigned-tasks".equals(path)) {

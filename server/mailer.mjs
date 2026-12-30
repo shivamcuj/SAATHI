@@ -1,7 +1,10 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
+import { join } from 'node:path'
 import { connect as connectTls } from 'node:tls'
 
 const DEFAULT_TIMEOUT_MS = 15_000
+const SMTP_CONFIG_FILE = 'smtp.json'
 
 /** Strips/rejects CRLF characters to prevent SMTP header or command injection. */
 function assertSingleLine(value, label) {
@@ -49,24 +52,75 @@ export function formatMimeMessage({ from, to, subject, text }) {
   ].join('\r\n')
 }
 
+/** Validates and normalizes an SMTP configuration object for persistence or runtime use. */
+export function normalizeSmtpConfig(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const host = typeof raw.host === 'string' ? raw.host.trim() : ''
+  if (!host || /[\s\r\n\0]/.test(host)) {
+    throw new Error('Enter a valid SMTP host (e.g. smtp.gmail.com)')
+  }
+
+  const parsedPort = Number(raw.port || (raw.secure === true ? 465 : 587))
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new Error('Enter a valid SMTP port (1–65535)')
+  }
+
+  const secure =
+    typeof raw.secure === 'boolean' ? raw.secure : parsedPort === 465
+  const user = typeof raw.user === 'string' ? raw.user.trim() : ''
+  if (/[\r\n\0]/.test(user)) throw new Error('Invalid SMTP username')
+
+  const pass = typeof raw.pass === 'string' ? raw.pass : ''
+  if (/[\r\n\0]/.test(pass)) throw new Error('Invalid SMTP password')
+
+  const fromInput =
+    typeof raw.from === 'string' && raw.from.trim()
+      ? raw.from.trim()
+      : user
+        ? `SAATHI <${user}>`
+        : 'SAATHI <no-reply@localhost>'
+  extractEmailAddress(fromInput)
+
+  return { host, port: parsedPort, secure, user, pass, from: fromInput }
+}
+
 /** Reads optional SMTP settings from environment variables. Returns null if unconfigured. */
 export function readSmtpConfig(env = process.env) {
   const host = typeof env.SMTP_HOST === 'string' ? env.SMTP_HOST.trim() : ''
   if (!host) return null
 
-  const port = Number(env.SMTP_PORT) || (env.SMTP_SECURE === 'true' ? 465 : 587)
-  const secure =
-    env.SMTP_SECURE === 'true' ? true : env.SMTP_SECURE === 'false' ? false : port === 465
-  const user = typeof env.SMTP_USER === 'string' ? env.SMTP_USER.trim() : ''
-  const pass = typeof env.SMTP_PASS === 'string' ? env.SMTP_PASS : ''
-  const from =
-    typeof env.SMTP_FROM === 'string' && env.SMTP_FROM.trim()
-      ? env.SMTP_FROM.trim()
-      : user
-        ? `SAATHI <${user}>`
-        : 'SAATHI <no-reply@localhost>'
+  return normalizeSmtpConfig({
+    host,
+    port: Number(env.SMTP_PORT) || (env.SMTP_SECURE === 'true' ? 465 : 587),
+    secure:
+      env.SMTP_SECURE === 'true' ? true : env.SMTP_SECURE === 'false' ? false : undefined,
+    user: env.SMTP_USER,
+    pass: env.SMTP_PASS,
+    from: env.SMTP_FROM,
+  })
+}
 
-  return { host, port, secure, user, pass, from }
+/** Loads persisted local SMTP configuration from `dataDir/smtp.json` if present. */
+export function loadSavedSmtpConfig(dataDir) {
+  if (!dataDir) return null
+  const file = join(dataDir, SMTP_CONFIG_FILE)
+  if (!existsSync(file)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    return normalizeSmtpConfig(parsed)
+  } catch {
+    return null
+  }
+}
+
+/** Persists validated local SMTP settings inside `dataDir/smtp.json` with strict mode. */
+export function saveSmtpConfig(dataDir, rawConfig) {
+  const normalized = normalizeSmtpConfig(rawConfig)
+  if (!normalized) throw new Error('SMTP host is required')
+  mkdirSync(dataDir, { recursive: true })
+  const file = join(dataDir, SMTP_CONFIG_FILE)
+  writeFileSync(file, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600 })
+  return normalized
 }
 
 /** Wraps a net/tls socket in a simple line-oriented SMTP reply reader. */

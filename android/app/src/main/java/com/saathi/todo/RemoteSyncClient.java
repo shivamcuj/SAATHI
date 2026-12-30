@@ -103,7 +103,9 @@ public final class RemoteSyncClient {
         if ("GET".equals(upperMethod) && "/api/auth/me".equals(path)) {
             return handleAuthMe(serverUrl, headers);
         }
-        if ("POST".equals(upperMethod) && ("/api/auth/forgot".equals(path) || "/api/auth/reset".equals(path))) {
+        if (path.equals("/api/auth/reset-capabilities") || path.equals("/api/auth/forgot")
+                || path.equals("/api/auth/reset") || path.equals("/api/auth/recover")
+                || path.equals("/api/auth/recovery-key") || path.equals("/api/auth/smtp")) {
             return forwardBestEffort(upperMethod, pathAndQuery, headers, rawBody, serverUrl);
         }
 

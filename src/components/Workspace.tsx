@@ -15,6 +15,9 @@ import {
 } from '../lib/notifications'
 import { flushTeamQueue, getPendingQueueCount } from '../lib/offlineQueue'
 import { useTeams } from '../hooks/useTeams'
+import { useAuth } from '../context/AuthContext'
+import { AccountSecurityModal } from './AccountSecurityModal'
+import { RecoveryKeyModal } from './RecoveryKeyModal'
 import { Sidebar } from './Sidebar'
 import { Header } from './Header'
 import { TasksPage } from './TasksPage'
@@ -30,9 +33,11 @@ interface WorkspaceProps {
 
 /** Page shell: navigation on the left, private board or a team board on the right. */
 export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspaceProps) {
+  const { pendingRecoveryKey, dismissPendingRecoveryKey, rotateRecoveryKey } = useAuth()
   const teamState = useTeams()
   const [view, setView] = useState<WorkspaceView>({ kind: 'personal' })
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [securityOpen, setSecurityOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   const [flushFailure, setFlushFailure] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -232,6 +237,7 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
       email={user.email}
       onSelect={(next) => void switchView(next)}
       onCreateTeam={handleCreateTeam}
+      onOpenSecurity={() => setSecurityOpen(true)}
     />
   )
 
@@ -397,11 +403,27 @@ export function Workspace({ user, theme, onToggleTheme, onSignOut }: WorkspacePr
               email={user.email}
               onSelect={(next) => void switchView(next)}
               onCreateTeam={handleCreateTeam}
+              onOpenSecurity={() => setSecurityOpen(true)}
               onNavigate={() => setDrawerOpen(false)}
             />
           </aside>
         </div>
       )}
+
+      <RecoveryKeyModal
+        open={Boolean(pendingRecoveryKey)}
+        email={user.email}
+        recoveryKey={pendingRecoveryKey}
+        onClose={dismissPendingRecoveryKey}
+      />
+
+      <AccountSecurityModal
+        open={securityOpen}
+        email={user.email}
+        hasRecoveryKey={Boolean(user.hasRecoveryKey)}
+        onRotateRecoveryKey={rotateRecoveryKey}
+        onClose={() => setSecurityOpen(false)}
+      />
     </div>
   )
 }

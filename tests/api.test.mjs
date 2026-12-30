@@ -754,4 +754,155 @@ describe('password reset security', () => {
       rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  it('supports offline Recovery Keys and desktop SMTP configuration without a terminal', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'saathi-desktop-recovery-'))
+    let dynamicOrigin = 'http://127.0.0.1'
+    const isolatedApi = createApi({
+      dataDir: tmp,
+      appOrigin: () => dynamicOrigin,
+      desktopApp: true,
+    })
+    const isolatedServer = createServer(isolatedApi.handle)
+    await new Promise((resolve) => isolatedServer.listen(0, '127.0.0.1', resolve))
+    dynamicOrigin = `http://127.0.0.1:${isolatedServer.address().port}`
+
+    async function deskCall(path, { method = 'GET', cookie, body } = {}) {
+      const response = await fetch(dynamicOrigin + path, {
+        method,
+        headers: {
+          ...(cookie ? { Cookie: cookie } : {}),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      const text = await response.text()
+      return {
+        status: response.status,
+        cookie: (response.headers.getSetCookie?.()[0] ?? '').split(';')[0],
+        json: text ? JSON.parse(text) : null,
+      }
+    }
+
+    try {
+      // Desktop build without SMTP advertises Recovery Key instead of terminal console output
+      const capsBefore = await deskCall('/api/auth/reset-capabilities')
+      expect(capsBefore.status).toBe(200)
+      expect(capsBefore.json).toEqual({
+        emailConfigured: false,
+        loopbackConsole: false,
+        desktopApp: true,
+        canConfigureSmtp: true,
+        recoveryKeySupported: true,
+      })
+
+      // Registration issues a one-time printable Recovery Key
+      const reg = await deskCall('/api/auth/register', {
+        method: 'POST',
+        body: { email: 'desktop@example.com', password: 'desktop-pass-111' },
+      })
+      expect(reg.status).toBe(201)
+      expect(reg.json.user.hasRecoveryKey).toBe(true)
+      expect(reg.json.recoveryKey).toMatch(/^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){5}$/)
+
+      const initialKey = reg.json.recoveryKey
+      const oldCookie = reg.cookie
+
+      // /api/auth/forgot fails closed on desktop when no SMTP server is configured
+      const noSmtpForgot = await deskCall('/api/auth/forgot', {
+        method: 'POST',
+        body: { email: 'desktop@example.com' },
+      })
+      expect(noSmtpForgot.status).toBe(503)
+
+      // Wrong recovery key is rejected without revealing whether email exists
+      const wrongRecover = await deskCall('/api/auth/recover', {
+        method: 'POST',
+        body: {
+          email: 'desktop@example.com',
+          recoveryKey: 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF',
+          password: 'new-desktop-pass-222',
+        },
+      })
+      expect(wrongRecover.status).toBe(400)
+
+      // Valid recovery key resets password, invalidates old sessions, and rotates to a fresh key
+      const recovered = await deskCall('/api/auth/recover', {
+        method: 'POST',
+        body: {
+          email: 'desktop@example.com',
+          recoveryKey: initialKey.toLowerCase().replace(/-/g, ' '),
+          password: 'new-desktop-pass-222',
+        },
+      })
+      expect(recovered.status).toBe(200)
+      expect(recovered.json.recoveryKey).toMatch(/^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){5}$/)
+      expect(recovered.json.recoveryKey).not.toBe(initialKey)
+
+      // Old session and old recovery key no longer work
+      expect((await deskCall('/api/auth/me', { cookie: oldCookie })).status).toBe(401)
+      expect(
+        (
+          await deskCall('/api/auth/recover', {
+            method: 'POST',
+            body: {
+              email: 'desktop@example.com',
+              recoveryKey: initialKey,
+              password: 'hijack-pass-333',
+            },
+          })
+        ).status,
+      ).toBe(400)
+
+      // New password logs in and can rotate recovery key + save desktop SMTP config
+      const loginRes = await deskCall('/api/auth/login', {
+        method: 'POST',
+        body: { email: 'desktop@example.com', password: 'new-desktop-pass-222' },
+      })
+      expect(loginRes.status).toBe(200)
+      const freshCookie = loginRes.cookie
+
+      const badRotate = await deskCall('/api/auth/recovery-key', {
+        method: 'POST',
+        cookie: freshCookie,
+        body: { currentPassword: 'wrong-password' },
+      })
+      expect(badRotate.status).toBe(401)
+
+      const goodRotate = await deskCall('/api/auth/recovery-key', {
+        method: 'POST',
+        cookie: freshCookie,
+        body: { currentPassword: 'new-desktop-pass-222' },
+      })
+      expect(goodRotate.status).toBe(200)
+      expect(goodRotate.json.recoveryKey).not.toBe(recovered.json.recoveryKey)
+
+      const savedSmtp = await deskCall('/api/auth/smtp', {
+        method: 'PUT',
+        cookie: freshCookie,
+        body: {
+          currentPassword: 'new-desktop-pass-222',
+          host: 'smtp.gmail.com',
+          port: 465,
+          secure: true,
+          user: 'desktop@example.com',
+          pass: 'app-password-secret',
+          verify: false,
+        },
+      })
+      expect(savedSmtp.status).toBe(200)
+
+      // SMTP password is never exposed over GET /api/auth/smtp, and capabilities now show email active
+      const smtpStatus = await deskCall('/api/auth/smtp', { cookie: freshCookie })
+      expect(smtpStatus.status).toBe(200)
+      expect(smtpStatus.json.configured).toBe(true)
+      expect(smtpStatus.json.pass).toBeUndefined()
+
+      const capsAfter = await deskCall('/api/auth/reset-capabilities')
+      expect(capsAfter.json.emailConfigured).toBe(true)
+    } finally {
+      await new Promise((resolve) => isolatedServer.close(resolve))
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })

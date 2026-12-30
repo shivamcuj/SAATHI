@@ -34,8 +34,8 @@ function sendText(res, status, body) {
  * Creates SAATHI's combined HTTP server serving `/api/*`, optional APK download,
  * and the built Vite SPA (`dist/`). Used both by `server/index.mjs` and Electron desktop.
  */
-export function createSaathiServer({ distDir, dataDir, apkFilePath, appOrigin }) {
-  const api = createApi({ dataDir, appOrigin })
+export function createSaathiServer({ distDir, dataDir, apkFilePath, appOrigin, desktopApp = false }) {
+  const api = createApi({ dataDir, appOrigin, desktopApp })
 
   async function serveApkDownload(req, res) {
     if (!apkFilePath) return false

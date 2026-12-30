@@ -4,16 +4,21 @@ import { predictTaskDelay } from './predict.mjs'
 import {
   buildPasswordChangedEmail,
   buildResetEmail,
+  loadSavedSmtpConfig,
+  normalizeSmtpConfig,
   readSmtpConfig,
+  saveSmtpConfig,
   sendMail,
 } from './mailer.mjs'
 import {
   MIN_PASSWORD_LENGTH,
   RESET_TTL_MS,
   SESSION_TTL_MS,
+  generateRecoveryKey,
   hashPassword,
   hashToken,
   newToken,
+  normalizeRecoveryKey,
   verifyPassword,
 } from './auth.mjs'
 
@@ -357,7 +362,12 @@ function normalizeEmail(value) {
 }
 
 function publicUser(user) {
-  return { id: user.id, email: user.email, createdAt: user.createdAt }
+  return {
+    id: user.id,
+    email: user.email,
+    createdAt: user.createdAt,
+    hasRecoveryKey: Boolean(user.recoveryHash),
+  }
 }
 
 function assertObjectBody(body) {
@@ -618,7 +628,8 @@ function validatePersonalTask(raw, index) {
 /**
  * @param {{
  *   dataDir: string,
- *   appOrigin?: string,
+ *   appOrigin?: string | (() => string),
+ *   desktopApp?: boolean,
  *   onResetToken?: (token: string, email: string) => void | Promise<void>,
  *   smtpConfig?: ReturnType<typeof readSmtpConfig>,
  *   sendEmail?: (mail: { to: string, subject: string, text: string }) => Promise<void> | void,
@@ -627,14 +638,28 @@ function validatePersonalTask(raw, index) {
 export function createApi({
   dataDir,
   appOrigin = 'http://localhost:5173',
+  desktopApp = false,
   onResetToken,
   smtpConfig,
   sendEmail,
 } = {}) {
   const store = createStore({ dataDir })
   const db = store.data
-  const resolvedSmtp = smtpConfig !== undefined ? smtpConfig : readSmtpConfig()
-  const hasOutOfBandMailer = Boolean(onResetToken || sendEmail || resolvedSmtp)
+  const envSmtp = readSmtpConfig()
+  let runtimeSmtp =
+    smtpConfig !== undefined ? smtpConfig : (envSmtp ?? loadSavedSmtpConfig(dataDir))
+
+  function resolveAppOrigin() {
+    return typeof appOrigin === 'function' ? appOrigin() : appOrigin
+  }
+
+  function hasOutOfBandMailer() {
+    return Boolean(onResetToken || sendEmail || runtimeSmtp)
+  }
+
+  function canConfigureLocalSmtp(req) {
+    return Boolean(desktopApp) || (isLoopbackOrigin(resolveAppOrigin()) && isLoopbackClient(req))
+  }
 
   const loginLimiter = createRateLimiter(MAX_ATTEMPTS, ATTEMPT_WINDOW_MS)
   const forgotIpLimiter = createRateLimiter(MAX_ATTEMPTS, ATTEMPT_WINDOW_MS)
@@ -712,13 +737,32 @@ export function createApi({
     validatePassword(password)
   }
 
+  function assignRecoveryKey(user) {
+    const recoveryKey = generateRecoveryKey()
+    const { salt, hash } = hashPassword(normalizeRecoveryKey(recoveryKey))
+    user.recoverySalt = salt
+    user.recoveryHash = hash
+    return recoveryKey
+  }
+
+  function applyPasswordUpdate(user, password, ip) {
+    const { salt, hash } = hashPassword(password)
+    user.salt = salt
+    user.hash = hash
+    db.sessions = db.sessions.filter((session) => session.userId !== user.id)
+    db.resets = db.resets.filter((entry) => entry.userId !== user.id)
+    loginLimiter.clear(user.email)
+    resetIpLimiter.clear(ip)
+    forgotEmailCooldown.delete(user.email)
+  }
+
   async function dispatchEmail(mail) {
     if (sendEmail) {
       await sendEmail(mail)
       return
     }
-    if (resolvedSmtp) {
-      await sendMail({ config: resolvedSmtp, ...mail })
+    if (runtimeSmtp) {
+      await sendMail({ config: runtimeSmtp, ...mail })
     }
   }
 
@@ -727,10 +771,10 @@ export function createApi({
       await onResetToken(token, email)
     }
 
-    const link = `${appOrigin}/?reset=${encodeURIComponent(token)}`
+    const link = `${resolveAppOrigin()}/?reset=${encodeURIComponent(token)}`
     const ttlMinutes = Math.round(RESET_TTL_MS / 60000)
 
-    if (sendEmail || resolvedSmtp) {
+    if (sendEmail || runtimeSmtp) {
       await dispatchEmail(buildResetEmail({ to: email, resetLink: link, token, ttlMinutes }))
       return
     }
@@ -745,7 +789,7 @@ export function createApi({
   }
 
   async function deliverPasswordChangedAlert(email) {
-    if (!sendEmail && !resolvedSmtp) return
+    if (!sendEmail && !runtimeSmtp) return
     try {
       await dispatchEmail(buildPasswordChangedEmail({ to: email }))
     } catch (error) {
@@ -1064,12 +1108,18 @@ export function createApi({
 
           const { salt, hash } = hashPassword(password)
           const user = { id: randomUUID(), email, salt, hash, createdAt: Date.now() }
+          const recoveryKey = assignRecoveryKey(user)
           db.users.push(user)
           claimInvites(user)
           const token = startSession(user)
           store.save()
 
-          send(res, 201, { user: publicUser(user) }, { 'Set-Cookie': sessionCookie(token, SESSION_TTL_MS / 1000) })
+          send(
+            res,
+            201,
+            { user: publicUser(user), recoveryKey },
+            { 'Set-Cookie': sessionCookie(token, SESSION_TTL_MS / 1000) },
+          )
           return true
         }
 
@@ -1125,6 +1175,23 @@ export function createApi({
           return true
         }
 
+        case 'GET /api/auth/reset-capabilities': {
+          const emailConfigured = hasOutOfBandMailer()
+          const loopbackConsole =
+            !emailConfigured &&
+            !desktopApp &&
+            isLoopbackOrigin(resolveAppOrigin()) &&
+            isLoopbackClient(req)
+          send(res, 200, {
+            emailConfigured,
+            loopbackConsole,
+            desktopApp: Boolean(desktopApp),
+            canConfigureSmtp: canConfigureLocalSmtp(req),
+            recoveryKeySupported: true,
+          })
+          return true
+        }
+
         case 'POST /api/auth/forgot': {
           const ip = clientIpFromRequest(req)
           if (forgotIpLimiter.isLimited(ip)) {
@@ -1133,10 +1200,15 @@ export function createApi({
           }
           forgotIpLimiter.record(ip)
 
-          // Fail closed on public origins or non-loopback clients unless an out-of-band mailer exists.
-          if (!hasOutOfBandMailer && (!isLoopbackOrigin(appOrigin) || !isLoopbackClient(req))) {
+          // Fail closed on desktop builds (no terminal) or public hosts unless out-of-band delivery exists.
+          if (
+            !hasOutOfBandMailer() &&
+            (desktopApp || !isLoopbackOrigin(resolveAppOrigin()) || !isLoopbackClient(req))
+          ) {
             send(res, 503, {
-              error: 'Password reset email delivery is not configured on this server.',
+              error: desktopApp
+                ? 'Email reset is not configured in this desktop app yet. Use your Personal Recovery Key below, or set up free email reset inside Account Security after signing in.'
+                : 'Password reset email delivery is not configured on this server.',
             })
             return true
           }
@@ -1217,21 +1289,156 @@ export function createApi({
             return true
           }
 
-          const { salt, hash } = hashPassword(password)
-          user.salt = salt
-          user.hash = hash
-
-          // A reset invalidates every existing session, pending reset link, and login lockout.
-          db.sessions = db.sessions.filter((session) => session.userId !== user.id)
-          db.resets = db.resets.filter((entry) => entry.userId !== user.id)
-          loginLimiter.clear(user.email)
-          resetIpLimiter.clear(ip)
-          forgotEmailCooldown.delete(user.email)
+          applyPasswordUpdate(user, password, ip)
           store.save()
 
           await deliverPasswordChangedAlert(user.email)
 
           send(res, 200, { ok: true })
+          return true
+        }
+
+        case 'POST /api/auth/recover': {
+          const ip = clientIpFromRequest(req)
+          if (resetIpLimiter.isLimited(ip)) {
+            send(res, 429, { error: 'Too many recovery attempts. Try again in a few minutes.' })
+            return true
+          }
+
+          const body = await readJsonBody(req)
+          const email = normalizeEmail(body.email)
+          const recoveryKey = normalizeRecoveryKey(body.recoveryKey)
+          const password = typeof body.password === 'string' ? body.password : ''
+
+          if (!EMAIL_RE.test(email)) {
+            send(res, 400, { error: 'Enter a valid email address' })
+            return true
+          }
+          if (!recoveryKey) {
+            send(res, 400, { error: 'Enter your personal recovery key' })
+            return true
+          }
+          validatePassword(password)
+
+          const user = db.users.find((entry) => entry.email === email)
+          if (
+            !user ||
+            !user.recoverySalt ||
+            !user.recoveryHash ||
+            !verifyPassword(recoveryKey, user.recoverySalt, user.recoveryHash)
+          ) {
+            resetIpLimiter.record(ip)
+            send(res, 400, { error: 'Incorrect email or recovery key' })
+            return true
+          }
+
+          const nextRecoveryKey = assignRecoveryKey(user)
+          applyPasswordUpdate(user, password, ip)
+          store.save()
+
+          await deliverPasswordChangedAlert(user.email)
+
+          send(res, 200, { ok: true, recoveryKey: nextRecoveryKey })
+          return true
+        }
+
+        case 'POST /api/auth/recovery-key': {
+          const user = userFromRequest(req)
+          if (!user) {
+            send(res, 401, { error: 'Not signed in' })
+            return true
+          }
+
+          const body = await readJsonBody(req)
+          const currentPassword =
+            typeof body.currentPassword === 'string' ? body.currentPassword : ''
+          if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.hash)) {
+            send(res, 401, { error: 'Current password is incorrect' })
+            return true
+          }
+
+          const recoveryKey = assignRecoveryKey(user)
+          store.save()
+          send(res, 200, { recoveryKey, user: publicUser(user) })
+          return true
+        }
+
+        case 'GET /api/auth/smtp': {
+          const user = userFromRequest(req)
+          if (!user) {
+            send(res, 401, { error: 'Not signed in' })
+            return true
+          }
+          send(res, 200, {
+            configured: Boolean(runtimeSmtp),
+            source: envSmtp ? 'env' : runtimeSmtp ? 'saved' : 'none',
+            host: runtimeSmtp?.host ?? '',
+            port: runtimeSmtp?.port ?? 587,
+            secure: Boolean(runtimeSmtp?.secure),
+            user: runtimeSmtp?.user ?? '',
+            from: runtimeSmtp?.from ?? '',
+            canConfigure: canConfigureLocalSmtp(req) && !envSmtp,
+          })
+          return true
+        }
+
+        case 'PUT /api/auth/smtp': {
+          const user = userFromRequest(req)
+          if (!user) {
+            send(res, 401, { error: 'Not signed in' })
+            return true
+          }
+          if (!canConfigureLocalSmtp(req)) {
+            send(res, 403, { error: 'SMTP settings can only be changed on local desktop instances' })
+            return true
+          }
+          if (envSmtp) {
+            send(res, 400, { error: 'SMTP is controlled by environment variables on this server' })
+            return true
+          }
+
+          const body = await readJsonBody(req)
+          const currentPassword =
+            typeof body.currentPassword === 'string' ? body.currentPassword : ''
+          if (!currentPassword || !verifyPassword(currentPassword, user.salt, user.hash)) {
+            send(res, 401, { error: 'Current password is incorrect' })
+            return true
+          }
+
+          let nextConfig
+          try {
+            nextConfig = normalizeSmtpConfig(body)
+          } catch (error) {
+            send(res, 400, { error: error?.message || 'Invalid SMTP configuration' })
+            return true
+          }
+
+          if (body.verify !== false) {
+            try {
+              await sendMail({
+                config: nextConfig,
+                to: user.email,
+                subject: 'SAATHI — Password Reset Email Connected',
+                text: 'This confirmation email verifies that your SAATHI desktop app can send password reset links to your inbox.',
+              })
+            } catch (error) {
+              send(res, 400, {
+                error: `SMTP test failed: ${error?.message || 'Could not connect to SMTP server'}`,
+              })
+              return true
+            }
+          }
+
+          runtimeSmtp = saveSmtpConfig(dataDir, nextConfig)
+          send(res, 200, {
+            ok: true,
+            configured: true,
+            host: runtimeSmtp.host,
+            port: runtimeSmtp.port,
+            secure: runtimeSmtp.secure,
+            user: runtimeSmtp.user,
+            from: runtimeSmtp.from,
+          })
           return true
         }
 

@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Theme } from '../types'
 import { useAuth } from '../context/AuthContext'
+import { getResetCapabilities, type ResetCapabilities } from '../lib/api'
 import { isStandaloneClient } from '../lib/capacitor'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { DownloadAppsModal } from './DownloadAppsModal'
+import { RecoveryKeyBox } from './RecoveryKeyBox'
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -14,7 +16,7 @@ import {
   SunIcon,
 } from './icons'
 
-type Mode = 'login' | 'register' | 'forgot' | 'reset'
+type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'recover'
 
 interface AuthScreenProps {
   theme: Theme
@@ -33,7 +35,7 @@ const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = 
     submit: 'Create account',
   },
   forgot: {
-    title: 'Reset Password',
+    title: 'Reset via Email',
     subtitle:
       'Enter your registered email to receive a single-use reset link and token (valid for 30 minutes).',
     submit: 'Send reset instructions',
@@ -43,19 +45,36 @@ const COPY: Record<Mode, { title: string; subtitle: string; submit: string }> = 
     subtitle: 'Paste the reset token from your email and choose a new password.',
     submit: 'Update password',
   },
+  recover: {
+    title: 'Recover With Key',
+    subtitle:
+      'Use the Personal Recovery Key you saved on signup to set a new password — works offline on Windows, Linux, macOS, and web.',
+    submit: 'Reset password with key',
+  },
 }
 
 export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
-  const { login, register, forgotPassword, resetPassword } = useAuth()
+  const { login, register, forgotPassword, resetPassword, recoverWithKey } = useAuth()
   const [mode, setMode] = useState<Mode>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [resetToken, setResetToken] = useState('')
+  const [recoveryKeyInput, setRecoveryKeyInput] = useState('')
+  const [rotatedKey, setRotatedKey] = useState<string | null>(null)
+  const [capabilities, setCapabilities] = useState<ResetCapabilities | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [downloadsOpen, setDownloadsOpen] = useState(false)
+
+  useEffect(() => {
+    void getResetCapabilities()
+      .then((caps) => setCapabilities(caps))
+      .catch(() => {
+        // Offline or unreachable server — handled cleanly on submit.
+      })
+  }, [])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -82,9 +101,21 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
     setNotice(nextNotice)
     setPassword('')
     setConfirm('')
+    setRotatedKey(null)
     if (next !== 'reset') {
       setResetToken('')
     }
+    if (next !== 'recover') {
+      setRecoveryKeyInput('')
+    }
+  }
+
+  function openForgotFlow() {
+    if (capabilities && !capabilities.emailConfigured && !capabilities.loopbackConsole && capabilities.recoveryKeySupported) {
+      switchMode('recover')
+      return
+    }
+    switchMode('forgot')
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -97,7 +128,9 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
       try {
         await forgotPassword(email.trim())
         setNotice(
-          'If an account matches that email, reset instructions have been sent (valid for 30 minutes). Check your email inbox, or the server terminal in local development.',
+          capabilities?.emailConfigured
+            ? 'If an account matches that email, reset instructions have been sent (valid for 30 minutes). Check your email inbox.'
+            : 'If an account matches that email, reset instructions were printed to your local server terminal (valid for 30 minutes).',
         )
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not send reset instructions')
@@ -111,12 +144,16 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
       setError('Paste the reset token from your email')
       return
     }
+    if (mode === 'recover' && !recoveryKeyInput.trim()) {
+      setError('Enter your personal recovery key')
+      return
+    }
 
     if (password.length < 8) {
       setError('Password must be at least 8 characters')
       return
     }
-    if ((mode === 'register' || mode === 'reset') && password !== confirm) {
+    if ((mode === 'register' || mode === 'reset' || mode === 'recover') && password !== confirm) {
       setError('Passwords do not match')
       return
     }
@@ -127,6 +164,17 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
         await login(email.trim(), password)
       } else if (mode === 'register') {
         await register(email.trim(), password)
+      } else if (mode === 'recover') {
+        const nextKey = await recoverWithKey(email.trim(), recoveryKeyInput.trim(), password)
+        setPassword('')
+        setConfirm('')
+        setRecoveryKeyInput('')
+        if (nextKey) {
+          setRotatedKey(nextKey)
+          setNotice('Password updated! Save your new Recovery Key below before signing in.')
+        } else {
+          switchMode('login', 'Password updated cleanly. Sign in with your new password.')
+        }
       } else {
         await resetPassword(resetToken.trim(), password)
         setResetToken('')
@@ -232,6 +280,62 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
         <h3 className="text-base font-bold tracking-tight text-ink">{copy.title}</h3>
         <p className="mt-1 text-xs leading-relaxed text-soft">{copy.subtitle}</p>
 
+        {(mode === 'forgot' || mode === 'recover') && (
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-sunken p-1 text-xs shadow-2xs">
+            <button
+              type="button"
+              onClick={() => switchMode('recover')}
+              className={`rounded-lg py-1.5 font-bold transition-all cursor-pointer ${
+                mode === 'recover' ? 'bg-surface text-ink shadow-xs' : 'text-soft hover:text-ink'
+              }`}
+            >
+              Recovery Key
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode('forgot')}
+              className={`rounded-lg py-1.5 font-bold transition-all cursor-pointer ${
+                mode === 'forgot' ? 'bg-surface text-ink shadow-xs' : 'text-soft hover:text-ink'
+              }`}
+            >
+              Email Link
+            </button>
+          </div>
+        )}
+
+        {mode === 'forgot' && capabilities && !capabilities.emailConfigured && !capabilities.loopbackConsole && (
+          <div className="mt-4 rounded-xl border border-warn/40 bg-warn-soft/50 px-3.5 py-2.5 text-[11px] leading-relaxed text-ink">
+            {capabilities.desktopApp
+              ? 'No email server is configured in this desktop app yet. Use the Recovery Key tab, or configure free Gmail/Brevo SMTP inside Account Security after signing in.'
+              : 'Email reset requires a configured SMTP server on this host, or connecting to your online sync server.'}
+          </div>
+        )}
+
+        {rotatedKey ? (
+          <div className="mt-5 space-y-4">
+            {notice && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl bg-good-soft px-3.5 py-2.5 text-xs font-medium text-good"
+              >
+                <CheckIcon size={14} className="flex-none" />
+                <span>{notice}</span>
+              </div>
+            )}
+            <RecoveryKeyBox
+              recoveryKey={rotatedKey}
+              email={email}
+              title="New Recovery Key (old key replaced)"
+            />
+            <button
+              type="button"
+              onClick={() => switchMode('login', 'Password updated cleanly. Sign in with your new password.')}
+              className="btn btn-primary w-full py-2.5 text-xs font-bold"
+            >
+              Continue to Sign In
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="mt-5 space-y-4" aria-label={copy.title}>
           {mode !== 'reset' && (
             <div>
@@ -251,6 +355,27 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="name@example.com"
                 className="field text-sm"
+              />
+            </div>
+          )}
+
+          {mode === 'recover' && (
+            <div>
+              <label
+                htmlFor="auth-recovery-key"
+                className="mb-1.5 block text-xs font-semibold text-soft"
+              >
+                Personal Recovery Key
+              </label>
+              <input
+                id="auth-recovery-key"
+                type="text"
+                required
+                autoComplete="off"
+                value={recoveryKeyInput}
+                onChange={(event) => setRecoveryKeyInput(event.target.value)}
+                placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                className="field font-mono text-xs uppercase"
               />
             </div>
           )}
@@ -284,12 +409,12 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
                   htmlFor="auth-password"
                   className="block text-xs font-semibold text-soft"
                 >
-                  {mode === 'reset' ? 'New password' : 'Password'}
+                  {mode === 'reset' || mode === 'recover' ? 'New password' : 'Password'}
                 </label>
                 {mode === 'login' && (
                   <button
                     type="button"
-                    onClick={() => switchMode('forgot')}
+                    onClick={openForgotFlow}
                     className="cursor-pointer text-xs font-semibold text-accent hover:underline"
                   >
                     Forgot password?
@@ -311,13 +436,13 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             </div>
           )}
 
-          {(mode === 'register' || mode === 'reset') && (
+          {(mode === 'register' || mode === 'reset' || mode === 'recover') && (
             <div>
               <label
                 htmlFor="auth-confirm"
                 className="mb-1.5 block text-xs font-semibold text-soft"
               >
-                {mode === 'reset' ? 'Confirm new password' : 'Confirm password'}
+                {mode === 'reset' || mode === 'recover' ? 'Confirm new password' : 'Confirm password'}
               </label>
               <input
                 id="auth-confirm"
@@ -362,14 +487,14 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             {busy ? 'Please wait…' : copy.submit}
           </button>
 
-          {mode === 'forgot' && (
+          {(mode === 'forgot' || mode === 'recover') && (
             <div className="flex items-center justify-between pt-1 text-xs">
               <button
                 type="button"
                 onClick={() => switchMode('reset')}
                 className="cursor-pointer font-semibold text-accent hover:underline"
               >
-                I already have a reset token
+                I already have an email token
               </button>
               <button
                 type="button"
@@ -385,7 +510,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             <div className="flex items-center justify-between pt-1 text-xs">
               <button
                 type="button"
-                onClick={() => switchMode('forgot')}
+                onClick={openForgotFlow}
                 className="cursor-pointer font-semibold text-accent hover:underline"
               >
                 Request a new token
@@ -400,6 +525,7 @@ export function AuthScreen({ theme, onToggleTheme }: AuthScreenProps) {
             </div>
           )}
         </form>
+        )}
       </main>
 
       <div className="mt-5 space-y-3 text-center text-xs text-faint">
